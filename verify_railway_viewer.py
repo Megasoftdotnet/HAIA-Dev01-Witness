@@ -15,13 +15,22 @@ API = "backboard.railway.com"
 UUID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\Z")
 MAX_BYTES = 32768
 
+# Diagnostic labels are local constants. Never print remote response bodies,
+# OAuth headers, GraphQL error messages, exception text, or token values.
+class ProbeFailure(ValueError):
+    def __init__(self, reason, stage="preflight"):
+        super().__init__("VIEWER_PROBE_NOT_VERIFIED")
+        self.reason = reason
+        self.stage = stage
+
+
 
 def ensure(condition):
     if not condition:
         raise ValueError("VIEWER_PROBE_NOT_VERIFIED")
 
 
-def query(token, source, variables, *, transport=None):
+def query(token, source, variables, *, transport=None, stage="query"):
     ensure(type(source) is str and source.lstrip().startswith("query ")
            and not re.search(r"\bmutation\b", source)
            and type(variables) is dict)
@@ -40,13 +49,26 @@ def query(token, source, variables, *, transport=None):
                 })
                 response = conn.getresponse()
                 body = response.read(MAX_BYTES + 1)
-                ensure(response.status == 200 and len(body) <= MAX_BYTES)
+                if response.status != 200:
+                    reason = ("http_" + str(response.status)
+                              if response.status in (400, 401, 403, 404, 429)
+                              else "http_other")
+                    raise ProbeFailure(reason, stage)
+                if len(body) > MAX_BYTES:
+                    raise ProbeFailure("response_too_large", stage)
                 return json.loads(body)
             finally:
                 conn.close()
-    result = transport(request)
-    ensure(type(result) is dict and not result.get("errors")
-           and type(result.get("data")) is dict)
+    try:
+        result = transport(request)
+    except ProbeFailure:
+        raise
+    except (OSError, TimeoutError, ssl.SSLError):
+        raise ProbeFailure("transport_error", stage) from None
+    if type(result) is dict and result.get("errors"):
+        raise ProbeFailure("graphql_rejected", stage)
+    if type(result) is not dict or type(result.get("data")) is not dict:
+        raise ProbeFailure("malformed_response", stage)
     return result["data"]
 
 
@@ -58,22 +80,28 @@ def run(token, project, environment, operator, deployment, *, transport=None):
         "projectId": project, "environmentId": environment, "serviceId": operator}}
     deployments = query(token, "query ($input: DeploymentListInput!) { "
                         "deployments(input:$input,first:50) { edges { node { id status } } } }",
-                        bindings, transport=transport).get("deployments")
-    ensure(type(deployments) is dict and type(deployments.get("edges")) is list
-           and any(item.get("node", {}).get("id") == deployment
-                   for item in deployments["edges"]))
+                        bindings, transport=transport, stage="deployments").get("deployments")
+    if (type(deployments) is not dict or
+            type(deployments.get("edges")) is not list):
+        raise ProbeFailure("invalid_shape", "deployments")
+    if not any(item.get("node", {}).get("id") == deployment
+               for item in deployments["edges"]):
+        raise ProbeFailure("target_not_found", "deployments")
     logs = query(token, "query ($id: String!) { deploymentLogs(deploymentId:$id,limit:2)"
                  " { timestamp message attributes { key value } } }",
-                 {"id": deployment}, transport=transport).get("deploymentLogs")
-    ensure(type(logs) is list)
+                 {"id": deployment}, transport=transport, stage="deployment_logs").get("deploymentLogs")
+    if type(logs) is not list:
+        raise ProbeFailure("invalid_shape", "deployment_logs")
     inventory = query(token, "query ($e:String!,$after:String) { "
                       "sandboxes(environmentId:$e,first:1,after:$after) "
                       "{ edges { node { id status environmentId } } "
                       "pageInfo { hasNextPage endCursor } } }",
                       {"e": environment, "after": None},
-                      transport=transport).get("sandboxes")
-    ensure(type(inventory) is dict and type(inventory.get("edges")) is list
-           and type(inventory.get("pageInfo")) is dict)
+                      transport=transport, stage="sandboxes").get("sandboxes")
+    if (type(inventory) is not dict or
+            type(inventory.get("edges")) is not list or
+            type(inventory.get("pageInfo")) is not dict):
+        raise ProbeFailure("invalid_shape", "sandboxes")
     return True
 
 
@@ -88,9 +116,14 @@ def main():
             "2252cdfc-5043-4ab7-9ffd-d6a64d091e8e")
         print("VIEWER_READ_QUERIES_PASS__SCOPE_STILL_REQUIRES_OAUTH_CONFIRMATION")
         return 0
+    except ProbeFailure as exc:
+        # Fixed labels only; no provider-controlled content reaches the logs.
+        print("VIEWER_READ_QUERIES_NOT_VERIFIED stage=" + exc.stage
+              + " reason=" + exc.reason)
+        return 2
     except (OSError, ValueError, KeyError, TypeError, AttributeError,
             IndexError, json.JSONDecodeError):
-        print("VIEWER_READ_QUERIES_NOT_VERIFIED")
+        print("VIEWER_READ_QUERIES_NOT_VERIFIED stage=preflight reason=invalid_input")
         return 2
 
 

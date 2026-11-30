@@ -52,6 +52,27 @@ class ViewerProbeTests(unittest.TestCase):
                       self.environment, self.operator, self.deployment,
                       transport=transport)
 
+    def test_graphql_rejection_has_safe_stage_without_provider_text(self):
+        provider_secret = "provider included private marker"
+        def transport(payload):
+            return {"errors": [{"message": provider_secret}]}
+        with self.assertRaises(probe.ProbeFailure) as raised:
+            probe.run("test-nonsecret-viewer-token", self.project,
+                      self.environment, self.operator, self.deployment,
+                      transport=transport)
+        self.assertEqual(raised.exception.stage, "deployments")
+        self.assertEqual(raised.exception.reason, "graphql_rejected")
+        self.assertNotIn(provider_secret, str(raised.exception))
+
+    def test_http_denial_classification_without_remote_body(self):
+        def transport(_):
+            raise probe.ProbeFailure("http_403", "deployments")
+        with self.assertRaises(probe.ProbeFailure) as raised:
+            probe.query("test-token", "query { me { id } }", {},
+                        transport=transport, stage="deployments")
+        self.assertEqual((raised.exception.stage, raised.exception.reason),
+                         ("deployments", "http_403"))
+
     def test_rejects_mutations_even_with_mock_transport(self):
         with self.assertRaisesRegex(ValueError, "^VIEWER_PROBE_NOT_VERIFIED$"):
             probe.query("test-nonsecret-viewer-token",
