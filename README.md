@@ -10,16 +10,15 @@ This repository contains *only* independently written witness code, the determin
 - The witness currently verifies **only a pinned public calculator fixture**, not arbitrary customer projects.
 - Neither workflow launches a Railway Sandbox or deploys to Production.
 
-## Protect the environment before adding any secrets
+## Current GitHub protection: verified 30 November 2026
 
-1. Open GitHub repository Settings → Environments.
-2. Create environment: **dev01-witness-preview**.
-3. Enable **Required reviewers** and select a genuinely separate authorized GitHub account. Check **Prevent self-reviews**, and disallow admin bypass if available.
-4. Restrict **Deployment branches and tags** to **Selected branches and tags → Branch: main**.
-5. Protect the main branch (review + CI checks). Important: GitHub owner/admin can still modify settings, so this is operational separation, not independent organizational governance.
-6. Only AFTER verifying the above, add environment variable **OWNER_REVIEW_GATE_ARMED** with value **YES_REVIEWED**. Without this variable the release job aborts before receiving signer credentials.
+The Owner has configured environment **dev01-witness-preview** with a five-minute deployment wait timer, branch restriction to **main**, and no administrator bypass. Repository rule **protect-witness-main** is **Active**, targets **main**, requires a PR and GitHub Actions **verify** CI, blocks deletion and force pushes, and has no bypass actors. **Required reviewers are NOT configured** because the Owner has no second human reviewer, and the PR rule has 0 approvals.
 
-Do NOT add secrets before the independent reviewer protection is visibly confirmed.
+This means the Owner can manually initiate and approve the witness *alone*. The timer and required CI do **not** constitute independent human review. The Owner/admin can modify their own repo and settings, so the operational trust boundary is GitHub-hosted Actions vs Railway Worker, not two independent people. Do not represent this as human-independent governance.
+
+The separate manual verification workflow must refuse dispatch until **OWNER_MANUAL_GATE_ARMED=YES_OWNER_MANUAL_ONLY** is set as an environment variable. The Owner must also type **SYNTHETIC_ONLY_NO_WORKER_START** as a run input. These are explicit Owner intent controls, *not* independent evidence or replacement for a signed grant. The witness also rejects a grant ID different from the dispatch input, requires a separately signed exact-job grant and read-only provider evidence. The timer does not issue or authorize a Worker budget.
+
+**Do not arm the manual gate or add private signing keys or provider tokens until** there is a verified distinct grant authority, truly read-only Viewer credential, matching Backend public key, and a fresh approved job. A previous spent $0.25 approval is not reusable. No Railway new run is authorized by these settings.
 
 ## Eventually required environment secrets (NOT configured)
 
@@ -35,9 +34,9 @@ Required public environment variables (no secrets):
 
 Before running, the HAIA Preview Backend must trust the matching result signer **public** key and durably reject reused, mismatched or cross-Owner grants. Verify live read-only Railway GraphQL query contracts, which are NOT proved by mock tests.
 
-## Manual one-shot after independent approval
+## Manual one-shot after fresh signed Owner approval
 
-Once the owner separately approves a fresh bounded Railway synthetic attempt and a valid signed grant has been issued, manually dispatch **HAIA independent witness — approved one-shot** from branch **main**. The inputs are public grant ID, public signed grant JSON (do not paste any secret, password or customer data), and an actual pinned Railway deployment UUID.
+Once the owner separately approves a fresh bounded Railway synthetic attempt and a valid signed grant has been issued, manually dispatch **HAIA Owner-authorized synthetic witness — manual** from branch **main** and enter the explicit synthetic-only Owner confirmation. The inputs are public grant ID, public signed grant JSON (do not paste any secret, password or customer data), and an actual pinned Railway deployment UUID.
 
 The witness rebuilds and independently tests only a known public sample (original RED → corrected GREEN → GREEN recheck), validates actual Operator event + 22 diagnostic checks + full Sandbox destruction, signs at most one evidence receipt, and delivers only to the pinned Preview Backend. Unknown acknowledgement is NOT permission to replay.
 
