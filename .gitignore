@@ -1,0 +1,19 @@
+# Secret/private material must never be committed to this public repository
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.seed
+*token*
+*secret*
+grant*.json
+!test_witness.py
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.zip
+*.tar
+*.log
