@@ -363,11 +363,13 @@ def main():
         require(os.getenv("GITHUB_REPOSITORY") == "Megasoftdotnet/HAIA-Dev01-Witness"
                 and os.getenv("GITHUB_REF") == "refs/heads/main"
                 and os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch"
-                and os.getenv("WITNESS_MANUALLY_APPROVED") == "YES_REVIEWED",
+                and os.getenv("WITNESS_MANUALLY_APPROVED") == "YES_OWNER_MANUAL_ONLY",
                 "PROTECTED_APPROVAL_REQUIRED")
         raw = os.environ.get("PUBLIC_SIGNED_GRANT_JSON", "")
         require(0 < len(raw.encode("utf-8")) <= 4096, "GRANT_INPUT_INVALID")
         grant = json.loads(raw, object_pairs_hook=unique)
+        require(type(grant) is dict and grant.get("grant_id") == os.environ.get("EXPECTED_GRANT_ID"),
+                "GRANT_DISPATCH_ID_MISMATCH")
         process(grant, os.environ["PINNED_DEPLOYMENT_ID"],
                 os.environ["WITNESS_SIGNER_SEED_HEX"], os.environ["WITNESS_SIGNER_PUBLIC_HEX"],
                 os.environ["GRANT_AUTHORITY_PUBLIC_HEX"], os.environ["RAILWAY_READONLY_VIEWER_TOKEN"],
