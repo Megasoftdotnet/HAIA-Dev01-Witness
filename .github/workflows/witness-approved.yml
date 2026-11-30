@@ -1,0 +1,78 @@
+# Owner-triggered synthetic-only verification. No paid Worker execution.
+# This file is PUBLIC. Never put HAIA private code or credentials here.
+# DO NOT configure secrets until GitHub environment requires a separate reviewer.
+name: HAIA independent witness — approved one-shot
+
+on:
+  workflow_dispatch:
+    inputs:
+      grant_id:
+        description: 'Public signed-grant ID (32 lowercase hex)'
+        required: true
+        type: string
+      grant_json:
+        description: 'Public signed grant JSON; DO NOT supply secrets or customer data'
+        required: true
+        type: string
+      deployment_id:
+        description: 'Exact approved Railway Operator deployment UUID'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: haia-approved-witness-${{ inputs.grant_id }}
+  cancel-in-progress: false
+
+jobs:
+  independent-verification:
+    if: github.repository == 'Megasoftdotnet/HAIA-Dev01-Witness' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    environment: dev01-witness-preview
+    timeout-minutes: 5
+    steps:
+      - name: Require separately reviewed environment gate
+        env:
+          REVIEW_GATE: ${{ vars.OWNER_REVIEW_GATE_ARMED }}
+        shell: bash
+        run: |
+          if [ "$REVIEW_GATE" != 'YES_REVIEWED' ]; then
+            echo 'WITNESS_REVIEW_GATE_NOT_ARMED'
+            exit 2
+          fi
+      - name: Validate public identifiers only
+        env:
+          GRANT_ID: ${{ inputs.grant_id }}
+          DEPLOYMENT: ${{ inputs.deployment_id }}
+        shell: bash
+        run: |
+          [[ "$GRANT_ID" =~ ^[a-f0-9]{32}$ ]] || exit 2
+          [[ "$DEPLOYMENT" =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ ]] || exit 2
+      - name: Checkout immutable public witness source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Setup Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.11'
+      - name: Install pinned crypto dependency
+        run: python -m pip install --disable-pip-version-check 'cryptography==46.0.3'
+      - name: Fail closed on any offline regression
+        run: python -m unittest -v test_witness
+      - name: Inspect fixed evidence and sign at most one independently verified result
+        env:
+          GITHUB_EVENT_NAME: workflow_dispatch
+          WITNESS_MANUALLY_APPROVED: YES_REVIEWED
+          PUBLIC_SIGNED_GRANT_JSON: ${{ inputs.grant_json }}
+          PINNED_DEPLOYMENT_ID: ${{ inputs.deployment_id }}
+          WITNESS_SIGNER_SEED_HEX: ${{ secrets.WITNESS_SIGNER_SEED_HEX }}
+          WITNESS_SIGNER_PUBLIC_HEX: ${{ secrets.WITNESS_SIGNER_PUBLIC_HEX }}
+          GRANT_AUTHORITY_PUBLIC_HEX: ${{ secrets.GRANT_AUTHORITY_PUBLIC_HEX }}
+          RAILWAY_READONLY_VIEWER_TOKEN: ${{ secrets.RAILWAY_READONLY_VIEWER_TOKEN }}
+          PREVIEW_PROJECT_ID: ${{ vars.PREVIEW_PROJECT_ID }}
+          PREVIEW_ENVIRONMENT_ID: ${{ vars.PREVIEW_ENVIRONMENT_ID }}
+          PREVIEW_OPERATOR_ID: ${{ vars.PREVIEW_OPERATOR_ID }}
+        run: python witness.py
