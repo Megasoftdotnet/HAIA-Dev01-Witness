@@ -1,7 +1,8 @@
 # Owner-triggered synthetic-only verification. No paid Worker execution.
 # This file is PUBLIC. Never put HAIA private code or credentials here.
-# DO NOT configure secrets until GitHub environment requires a separate reviewer.
-name: HAIA independent witness — approved one-shot
+# NO reviewer is configured. Owner-manual gate is NOT a second-person approval.
+# No secrets until scoped grant authority, read-only Viewer, and Backend trust are verified.
+name: HAIA Owner-authorized synthetic witness — manual
 
 on:
   workflow_dispatch:
@@ -16,6 +17,10 @@ on:
         type: string
       deployment_id:
         description: 'Exact approved Railway Operator deployment UUID'
+        required: true
+        type: string
+      owner_confirmation:
+        description: 'Type SYNTHETIC_ONLY_NO_WORKER_START to confirm Owner manual dispatch'
         required: true
         type: string
 
@@ -33,13 +38,14 @@ jobs:
     environment: dev01-witness-preview
     timeout-minutes: 5
     steps:
-      - name: Require separately reviewed environment gate
+      - name: Require explicit Owner manual gate (not independent human review)
         env:
-          REVIEW_GATE: ${{ vars.OWNER_REVIEW_GATE_ARMED }}
+          OWNER_GATE: ${{ vars.OWNER_MANUAL_GATE_ARMED }}
+          OWNER_CONFIRMATION: ${{ inputs.owner_confirmation }}
         shell: bash
         run: |
-          if [ "$REVIEW_GATE" != 'YES_REVIEWED' ]; then
-            echo 'WITNESS_REVIEW_GATE_NOT_ARMED'
+          if [ "$OWNER_GATE" != 'YES_OWNER_MANUAL_ONLY' ] || [ "$OWNER_CONFIRMATION" != 'SYNTHETIC_ONLY_NO_WORKER_START' ]; then
+            echo 'WITNESS_OWNER_GATE_NOT_ARMED'
             exit 2
           fi
       - name: Validate public identifiers only
@@ -65,7 +71,8 @@ jobs:
       - name: Inspect fixed evidence and sign at most one independently verified result
         env:
           GITHUB_EVENT_NAME: workflow_dispatch
-          WITNESS_MANUALLY_APPROVED: YES_REVIEWED
+          WITNESS_MANUALLY_APPROVED: YES_OWNER_MANUAL_ONLY
+          EXPECTED_GRANT_ID: ${{ inputs.grant_id }}
           PUBLIC_SIGNED_GRANT_JSON: ${{ inputs.grant_json }}
           PINNED_DEPLOYMENT_ID: ${{ inputs.deployment_id }}
           WITNESS_SIGNER_SEED_HEX: ${{ secrets.WITNESS_SIGNER_SEED_HEX }}
