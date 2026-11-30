@@ -47,3 +47,13 @@ Standard GitHub-hosted Linux Actions runners for public repos have no per-minute
 **Developer 01 remains unverified for real projects** until an actual Owner ZIP upload, independent Worker execution, one accepted result, same-Owner SHA-256-checked download, replay/wrong-owner rejection and cleanup are observed.
 
 No Production deploy, branch merge in HAIA, or automatic budget authorization is performed by these files.
+
+## Railway Viewer read-only verification (pending a dedicated OAuth token)
+
+A separate, explicitly authorized OAuth access token with **project:viewer** scope (restricted to HAIA Preview) is required. Railway documents that this scope maps to Viewer: permitted to read project information, unable to deploy or inspect environment variables. Standard Railway **account tokens** and **project deployment tokens** are NOT substitutes. A project token also uses the Project-Access-Token header rather than the Bearer authentication expected here.
+
+The manual GitHub workflow **Verify Railway Viewer read access** runs only read queries for the exact Operator's deployment list, at most two deployment log records and one page of sandbox inventory. All response content is discarded instead of printed. The workflow cannot create or destroy a Sandbox. Offline mocks test the read-only query structure. A green read-only probe proves read accessibility; project:viewer scope must ALSO be corroborated in Railway OAuth authorization settings and the actual authorization consent.
+
+At present, a dedicated Viewer OAuth access token is **not provisioned or confirmed**. No GitHub secret has been populated here and no live Viewer-based GraphQL query has been run. The existing ChatGPT Railway connection is NOT evidence that the Witness has Viewer-only privileges.
+
+Railway OAuth access tokens expire after about an hour. Long-term background use requires an independently protected refresh-token flow with token rotation; do NOT paste authorization codes, access/refresh tokens, or client secrets into chat or GitHub repository files. Provisioning the OAuth app, callback and token storage is a separate setup task. The Owner-manual witness remains disabled.
