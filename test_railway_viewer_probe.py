@@ -114,6 +114,48 @@ class ViewerProbeTests(unittest.TestCase):
         self.assertEqual(error.exception.reason, "oauth_permission_denied")
         self.assertEqual(len(operations), 4)
 
+    def test_access_only_reports_denied_logs_without_authorizing_execution(self):
+        operations = []
+        def transport(payload):
+            q = payload["query"]
+            operations.append(q)
+            if "externalWorkspaces" in q:
+                return {"data": {"externalWorkspaces": [
+                    {"id": "workspace", "projects": [{"id": self.project}]}]}}
+            if "deployments(" in q:
+                return {"data": {"deployments": {"edges": [
+                    {"node": {"id": self.deployment, "status": "SUCCESS"}}]}}}
+            if "deploymentLogs(" in q:
+                return {"errors": [{"extensions": {"code": "FORBIDDEN"},
+                                    "message": "Not authorized"}]}
+            if "sandboxes(" in q:
+                return {"data": {"sandboxes": {
+                    "edges": [], "pageInfo": {"hasNextPage": False, "endCursor": None}}}}
+            self.fail("unexpected request")
+        result = probe.run("test-nonsecret-viewer-token", self.project,
+                           self.environment, self.operator, self.deployment,
+                           transport=transport, access_only=True)
+        self.assertEqual(result, "ACCESS_ONLY_LOGS_DENIED_NO_EXECUTION_ATTESTATION")
+        self.assertEqual(len(operations), 4)
+
+    def test_access_only_never_ignores_sandbox_denial(self):
+        def transport(payload):
+            q = payload["query"]
+            if "externalWorkspaces" in q:
+                return {"data": {"externalWorkspaces": [
+                    {"id": "workspace", "projects": [{"id": self.project}]}]}}
+            if "deployments(" in q:
+                return {"data": {"deployments": {"edges": [
+                    {"node": {"id": self.deployment, "status": "SUCCESS"}}]}}}
+            return {"errors": [{"extensions": {"code": "FORBIDDEN"},
+                                "message": "Not authorized"}]}
+        with self.assertRaises(probe.ProbeFailure) as err:
+            probe.run("test-nonsecret-viewer-token", self.project,
+                      self.environment, self.operator, self.deployment,
+                      transport=transport, access_only=True)
+        self.assertEqual(err.exception.stage, "sandboxes")
+        self.assertEqual(err.exception.reason, "oauth_permission_denied")
+
     def test_not_selected_project_fails_before_deployments(self):
         operations = []
         def transport(payload):
