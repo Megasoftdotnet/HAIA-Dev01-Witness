@@ -4,6 +4,12 @@ name: Verify Railway Viewer read access
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'verify_railway_viewer.py'
+      - 'test_railway_viewer_probe.py'
+      - '.github/workflows/viewer-probe.yml'
 
 permissions:
   contents: read
@@ -27,7 +33,7 @@ jobs:
         run: python -m unittest -v test_railway_viewer_probe
       - name: Query bounded Preview evidence through OAuth Viewer
         env:
-          GITHUB_EVENT_NAME: workflow_dispatch
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
           RAILWAY_READONLY_VIEWER_TOKEN: ${{ secrets.RAILWAY_READONLY_VIEWER_TOKEN }}
           PREVIEW_PROJECT_ID: ${{ vars.PREVIEW_PROJECT_ID }}
           PREVIEW_ENVIRONMENT_ID: ${{ vars.PREVIEW_ENVIRONMENT_ID }}
