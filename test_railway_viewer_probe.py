@@ -18,6 +18,11 @@ class ViewerProbeTests(unittest.TestCase):
             self.assertTrue(q.lstrip().startswith("query "))
             self.assertNotIn("mutation", q.lower())
             operations.append(q)
+            if "externalWorkspaces" in q:
+                self.assertEqual(payload["variables"], {})
+                return {"data": {"externalWorkspaces": [
+                    {"id": "selected-workspace", "projects": [{"id": self.project}]}
+                ]}}
             if "deployments(" in q:
                 self.assertEqual(payload["variables"]["input"]["projectId"], self.project)
                 return {"data": {"deployments": {"edges": [
@@ -36,10 +41,12 @@ class ViewerProbeTests(unittest.TestCase):
         self.assertTrue(probe.run("test-nonsecret-viewer-token", self.project,
                                   self.environment, self.operator, self.deployment,
                                   transport=transport))
-        self.assertEqual(len(operations), 3)
+        self.assertEqual(len(operations), 4)
 
     def test_missing_deployment_fails_closed(self):
         def transport(payload):
+            if "externalWorkspaces" in payload["query"]:
+                return {"data": {"externalWorkspaces": [{"id": "workspace", "projects": [{"id": self.project}]}]}}
             return {"data": {"deployments": {"edges": []}}}
         with self.assertRaises(ValueError):
             probe.run("test-nonsecret-viewer-token", self.project,
@@ -62,7 +69,7 @@ class ViewerProbeTests(unittest.TestCase):
             probe.run("test-nonsecret-viewer-token", self.project,
                       self.environment, self.operator, self.deployment,
                       transport=transport)
-        self.assertEqual(raised.exception.stage, "deployments")
+        self.assertEqual(raised.exception.stage, "oauth_project_scope")
         self.assertEqual(raised.exception.reason, "graphql_rejected")
         self.assertNotIn(provider_secret, str(raised.exception))
 
@@ -88,6 +95,8 @@ class ViewerProbeTests(unittest.TestCase):
 
     def test_denied_log_read_never_counts_as_verified(self):
         def transport(payload):
+            if "externalWorkspaces" in payload["query"]:
+                return {"data": {"externalWorkspaces": [{"id": "workspace", "projects": [{"id": self.project}]}]}}
             if "deployments(" in payload["query"]:
                 return {"data": {"deployments": {"edges": [
                     {"node": {"id": self.deployment, "status": "SUCCESS"}}]}}}
@@ -98,6 +107,20 @@ class ViewerProbeTests(unittest.TestCase):
                       self.environment, self.operator, self.deployment, transport=transport)
         self.assertEqual(error.exception.stage, "deployment_logs")
         self.assertEqual(error.exception.reason, "oauth_permission_denied")
+
+    def test_not_selected_project_fails_before_deployments(self):
+        operations = []
+        def transport(payload):
+            operations.append(payload["query"])
+            return {"data": {"externalWorkspaces": [
+                {"id": "workspace", "projects": [{"id": "00000000-0000-0000-0000-000000000000"}]}
+            ]}}
+        with self.assertRaises(probe.ProbeFailure) as caught:
+            probe.run("test-nonsecret-viewer-token", self.project,
+                      self.environment, self.operator, self.deployment, transport=transport)
+        self.assertEqual(caught.exception.stage, "oauth_project_scope")
+        self.assertEqual(caught.exception.reason, "preview_project_not_granted")
+        self.assertEqual(len(operations), 1)
 
     def test_rejects_mutations_even_with_mock_transport(self):
         with self.assertRaisesRegex(ValueError, "^VIEWER_PROBE_NOT_VERIFIED$"):
