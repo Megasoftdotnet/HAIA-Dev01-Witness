@@ -1,6 +1,6 @@
 # Manual, read-only Railway OAuth Viewer diagnostic.
 # Does not mutate Railway, launch sandbox, or expose secrets.
-name: Verify Railway Viewer read access
+name: Verify Railway Viewer scoped access (no execution attestation)
 
 on:
   workflow_dispatch:
@@ -31,7 +31,7 @@ jobs:
           python-version: '3.11'
       - name: Prove offline query construction
         run: python -m unittest -v test_railway_viewer_probe
-      - name: Query bounded Preview evidence through OAuth Viewer
+      - name: Check scoped Viewer access (never certify live execution)
         env:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           RAILWAY_READONLY_VIEWER_TOKEN: ${{ secrets.RAILWAY_READONLY_VIEWER_TOKEN }}
