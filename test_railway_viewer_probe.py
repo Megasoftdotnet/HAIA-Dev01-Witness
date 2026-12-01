@@ -122,6 +122,40 @@ class ViewerProbeTests(unittest.TestCase):
         self.assertEqual(caught.exception.reason, "preview_project_not_granted")
         self.assertEqual(len(operations), 1)
 
+    def test_oauth_identity_freshness_preflight(self):
+        self.assertTrue(probe.verify_oauth_identity(
+            "test-nonsecret-viewer-token",
+            transport=lambda _: (200, {"sub": "opaque-user-id"})))
+        cases = [
+            (401, "oauth_access_token_expired_or_invalid"),
+            (403, "oauth_identity_forbidden"),
+            (429, "oauth_identity_http_error"),
+        ]
+        for status, reason in cases:
+            with self.assertRaises(probe.ProbeFailure) as error:
+                probe.verify_oauth_identity("test-nonsecret-viewer-token",
+                                          transport=lambda _, status=status: (status, {}))
+            self.assertEqual(error.exception.stage, "oauth_identity")
+            self.assertEqual(error.exception.reason, reason)
+
+    def test_oauth_identity_rejects_malformed_and_never_echoes_identity(self):
+        for payload in ({}, {"email": "private@example.com"},
+                        {"sub": ""}, {"sub": 7}, ["bad"]):
+            with self.assertRaises(probe.ProbeFailure) as error:
+                probe.verify_oauth_identity("test-nonsecret-viewer-token",
+                                          transport=lambda _, payload=payload: (200, payload))
+            self.assertEqual(error.exception.reason, "oauth_identity_invalid_shape")
+            self.assertNotIn("private@example.com", str(error.exception))
+
+    def test_oauth_identity_no_provider_info_in_errors(self):
+        def unsafe_transport(_):
+            raise ValueError("secret from provider")
+        with self.assertRaises(probe.ProbeFailure) as error:
+            probe.verify_oauth_identity("test-nonsecret-viewer-token",
+                                       transport=unsafe_transport)
+        self.assertEqual(error.exception.reason, "invalid_response")
+        self.assertNotIn("secret from provider", str(error.exception))
+
     def test_rejects_mutations_even_with_mock_transport(self):
         with self.assertRaisesRegex(ValueError, "^VIEWER_PROBE_NOT_VERIFIED$"):
             probe.query("test-nonsecret-viewer-token",
