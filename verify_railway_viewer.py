@@ -99,6 +99,21 @@ def run(token, project, environment, operator, deployment, *, transport=None):
     ensure(type(token) is str and 24 <= len(token) <= 4096
            and all(type(v) is str and UUID.fullmatch(v)
                    for v in (project, environment, operator, deployment)))
+    # Railway documents externalWorkspaces for the exact projects included
+    # in an OAuth project:viewer consent. This is strictly read-only.
+    # A credential that cannot enumerate the intended grant cannot attest it.
+    scopes = query(token, "query ViewerSelectedProjects { "
+                   "externalWorkspaces { id projects { id } } }",
+                   {}, transport=transport, stage="oauth_project_scope"
+                   ).get("externalWorkspaces")
+    if (type(scopes) is not list or len(scopes) > 100):
+        raise ProbeFailure("invalid_shape", "oauth_project_scope")
+    if not any(type(w) is dict and type(w.get("projects")) is list
+               and len(w["projects"]) <= 1000
+               and any(type(p) is dict and p.get("id") == project
+                       for p in w["projects"])
+               for w in scopes):
+        raise ProbeFailure("preview_project_not_granted", "oauth_project_scope")
     bindings = {"input": {
         "projectId": project, "environmentId": environment, "serviceId": operator}}
     deployments = query(token, "query ($input: DeploymentListInput!) { "
