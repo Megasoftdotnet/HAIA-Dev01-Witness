@@ -88,7 +88,7 @@ def run(token, project, environment, operator, deployment, *, transport=None):
                for item in deployments["edges"]):
         raise ProbeFailure("target_not_found", "deployments")
     logs = query(token, "query ($id: String!) { deploymentLogs(deploymentId:$id,limit:2)"
-                 " { timestamp message attributes { key value } } }",
+                 " { timestamp message severity } }",
                  {"id": deployment}, transport=transport, stage="deployment_logs").get("deploymentLogs")
     if type(logs) is not list:
         raise ProbeFailure("invalid_shape", "deployment_logs")
