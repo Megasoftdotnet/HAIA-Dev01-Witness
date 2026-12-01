@@ -24,6 +24,8 @@ class ViewerProbeTests(unittest.TestCase):
                     {"node": {"id": self.deployment, "status": "SLEEPING"}}]}}}
             if "deploymentLogs(" in q:
                 self.assertEqual(payload["variables"]["id"], self.deployment)
+                self.assertIn("timestamp message severity", q)
+                self.assertNotIn("attributes", q)
                 return {"data": {"deploymentLogs": []}}
             if "sandboxes(" in q:
                 self.assertEqual(payload["variables"]["e"], self.environment)
