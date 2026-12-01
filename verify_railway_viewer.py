@@ -171,11 +171,19 @@ def run(token, project, environment, operator, deployment, *, transport=None):
     if not any(item.get("node", {}).get("id") == deployment
                for item in deployments["edges"]):
         raise ProbeFailure("target_not_found", "deployments")
-    logs = query(token, "query ($id: String!) { deploymentLogs(deploymentId:$id,limit:2)"
-                 " { timestamp message severity } }",
-                 {"id": deployment}, transport=transport, stage="deployment_logs").get("deploymentLogs")
-    if type(logs) is not list:
-        raise ProbeFailure("invalid_shape", "deployment_logs")
+    # OAuth project:viewer can reject deploymentLogs. Keep the denial explicit,
+    # but continue independent read-only sandbox verification before failing.
+    logs_denied = False
+    try:
+        logs = query(token, "query ($id: String!) { deploymentLogs(deploymentId:$id,limit:2)"
+                     " { timestamp message severity } }",
+                     {"id": deployment}, transport=transport, stage="deployment_logs").get("deploymentLogs")
+        if type(logs) is not list:
+            raise ProbeFailure("invalid_shape", "deployment_logs")
+    except ProbeFailure as exc:
+        if exc.reason != "oauth_permission_denied":
+            raise
+        logs_denied = True
     inventory = query(token, "query ($e:String!,$after:String) { "
                       "sandboxes(environmentId:$e,first:1,after:$after) "
                       "{ edges { node { id status environmentId } } "
@@ -186,6 +194,8 @@ def run(token, project, environment, operator, deployment, *, transport=None):
             type(inventory.get("edges")) is not list or
             type(inventory.get("pageInfo")) is not dict):
         raise ProbeFailure("invalid_shape", "sandboxes")
+    if logs_denied:
+        raise ProbeFailure("oauth_permission_denied", "deployment_logs_after_sandbox_check")
     return True
 
 
