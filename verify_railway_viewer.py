@@ -53,6 +53,52 @@ def safe_graphql_reason(rows):
 
 
 
+def verify_oauth_identity(token, *, transport=None):
+    """Check OAuth access-token validity before any Railway GraphQL calls.
+
+    Only GET /oauth/me is used. Never display identity, response or token.
+    An expired/revoked token is not proof of missing project:viewer consent.
+    """
+    ensure(type(token) is str and 24 <= len(token) <= 4096)
+    if transport is None:
+        def transport(credential):
+            tls = ssl.create_default_context()
+            tls.minimum_version = ssl.TLSVersion.TLSv1_2
+            conn = http.client.HTTPSConnection(API, 443, timeout=10, context=tls)
+            try:
+                conn.request("GET", "/oauth/me", headers={
+                    "Authorization": "Bearer " + credential,
+                    "Accept": "application/json",
+                    "Cache-Control": "no-store",
+                })
+                response = conn.getresponse()
+                raw = response.read(MAX_BYTES + 1)
+                if len(raw) > MAX_BYTES:
+                    raise ProbeFailure("response_too_large", "oauth_identity")
+                if response.status != 200:
+                    return response.status, None
+                return response.status, json.loads(raw)
+            finally:
+                conn.close()
+    try:
+        status, payload = transport(token)
+    except ProbeFailure:
+        raise
+    except (OSError, TimeoutError, ssl.SSLError):
+        raise ProbeFailure("transport_error", "oauth_identity") from None
+    except (ValueError, TypeError):
+        raise ProbeFailure("invalid_response", "oauth_identity") from None
+    if status == 401:
+        raise ProbeFailure("oauth_access_token_expired_or_invalid", "oauth_identity")
+    if status == 403:
+        raise ProbeFailure("oauth_identity_forbidden", "oauth_identity")
+    if status != 200:
+        raise ProbeFailure("oauth_identity_http_error", "oauth_identity")
+    if type(payload) is not dict or type(payload.get("sub")) is not str or not payload["sub"]:
+        raise ProbeFailure("oauth_identity_invalid_shape", "oauth_identity")
+    return True
+
+
 def query(token, source, variables, *, transport=None, stage="query"):
     ensure(type(source) is str and source.lstrip().startswith("query ")
            and not re.search(r"\bmutation\b", source)
@@ -148,6 +194,7 @@ def main():
         ensure(os.environ.get("GITHUB_REPOSITORY") == "Megasoftdotnet/HAIA-Dev01-Witness"
                and os.environ.get("GITHUB_REF") == "refs/heads/main"
                and os.environ.get("GITHUB_EVENT_NAME") in ("workflow_dispatch", "push"))
+        verify_oauth_identity(os.environ["RAILWAY_READONLY_VIEWER_TOKEN"])
         run(os.environ["RAILWAY_READONLY_VIEWER_TOKEN"],
             os.environ["PREVIEW_PROJECT_ID"], os.environ["PREVIEW_ENVIRONMENT_ID"],
             os.environ["PREVIEW_OPERATOR_ID"],
