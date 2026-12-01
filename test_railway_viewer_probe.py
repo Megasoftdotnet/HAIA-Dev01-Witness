@@ -94,19 +94,25 @@ class ViewerProbeTests(unittest.TestCase):
             self.assertNotIn("secret", probe.safe_graphql_reason([row]))
 
     def test_denied_log_read_never_counts_as_verified(self):
+        operations = []
         def transport(payload):
+            operations.append(payload["query"])
             if "externalWorkspaces" in payload["query"]:
                 return {"data": {"externalWorkspaces": [{"id": "workspace", "projects": [{"id": self.project}]}]}}
             if "deployments(" in payload["query"]:
                 return {"data": {"deployments": {"edges": [
                     {"node": {"id": self.deployment, "status": "SUCCESS"}}]}}}
+            if "sandboxes(" in payload["query"]:
+                return {"data": {"sandboxes": {
+                    "edges": [], "pageInfo": {"hasNextPage": False, "endCursor": None}}}}
             return {"errors": [{"message": "You do not have permission to read deployment logs",
                                 "extensions": {"code": "FORBIDDEN"}}]}
         with self.assertRaises(probe.ProbeFailure) as error:
             probe.run("test-nonsecret-viewer-token", self.project,
                       self.environment, self.operator, self.deployment, transport=transport)
-        self.assertEqual(error.exception.stage, "deployment_logs")
+        self.assertEqual(error.exception.stage, "deployment_logs_after_sandbox_check")
         self.assertEqual(error.exception.reason, "oauth_permission_denied")
+        self.assertEqual(len(operations), 4)
 
     def test_not_selected_project_fails_before_deployments(self):
         operations = []
