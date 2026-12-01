@@ -75,6 +75,30 @@ class ViewerProbeTests(unittest.TestCase):
         self.assertEqual((raised.exception.stage, raised.exception.reason),
                          ("deployments", "http_403"))
 
+    def test_safe_graphql_reason_never_echoes_provider_data(self):
+        cases = [
+            ({"message": "Cannot query field deploymentLogs", "extensions": {"code": "GRAPHQL_VALIDATION_FAILED"}}, "graphql_schema_mismatch"),
+            ({"message": "Not authorized for this resource", "extensions": {"code": "FORBIDDEN"}}, "oauth_permission_denied"),
+            ({"message": "Access token expired", "extensions": {"code": "UNAUTHENTICATED"}}, "oauth_unauthorized_or_expired"),
+            ({"message": "a secret that should not be logged", "extensions": {"code": "PRIVATE_DETAIL"}}, "graphql_rejected"),
+        ]
+        for row, expected in cases:
+            self.assertEqual(probe.safe_graphql_reason([row]), expected)
+            self.assertNotIn("secret", probe.safe_graphql_reason([row]))
+
+    def test_denied_log_read_never_counts_as_verified(self):
+        def transport(payload):
+            if "deployments(" in payload["query"]:
+                return {"data": {"deployments": {"edges": [
+                    {"node": {"id": self.deployment, "status": "SUCCESS"}}]}}}
+            return {"errors": [{"message": "You do not have permission to read deployment logs",
+                                "extensions": {"code": "FORBIDDEN"}}]}
+        with self.assertRaises(probe.ProbeFailure) as error:
+            probe.run("test-nonsecret-viewer-token", self.project,
+                      self.environment, self.operator, self.deployment, transport=transport)
+        self.assertEqual(error.exception.stage, "deployment_logs")
+        self.assertEqual(error.exception.reason, "oauth_permission_denied")
+
     def test_rejects_mutations_even_with_mock_transport(self):
         with self.assertRaisesRegex(ValueError, "^VIEWER_PROBE_NOT_VERIFIED$"):
             probe.query("test-nonsecret-viewer-token",

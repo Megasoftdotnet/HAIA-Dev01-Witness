@@ -30,6 +30,29 @@ def ensure(condition):
         raise ValueError("VIEWER_PROBE_NOT_VERIFIED")
 
 
+
+def safe_graphql_reason(rows):
+    """Return a fixed local category; never log untrusted provider text/codes."""
+    if not isinstance(rows, list):
+        return "graphql_rejected"
+    for row in rows[:5]:
+        if type(row) is not dict:
+            continue
+        code = row.get("extensions", {}).get("code", "") if type(row.get("extensions")) is dict else ""
+        msg = str(row.get("message", ""))[:1200]
+        if code in ("UNAUTHORIZED", "UNAUTHENTICATED", "AUTHENTICATION_ERROR") or re.search(
+                r"unauthenticated|access token expired|invalid (?:bearer )?token|token expired", msg, re.I):
+            return "oauth_unauthorized_or_expired"
+        if code in ("FORBIDDEN", "PERMISSION_DENIED", "UNAUTHORIZED_SCOPE") or re.search(
+                r"not authorized|access denied|permission denied|insufficient (?:scope|permission)|forbidden", msg, re.I):
+            return "oauth_permission_denied"
+        if code in ("GRAPHQL_VALIDATION_FAILED", "GRAPHQL_VALIDATION_ERROR") or re.search(
+                r"cannot query field|unknown argument|unknown type|field .* is not defined", msg, re.I):
+            return "graphql_schema_mismatch"
+    return "graphql_rejected"
+
+
+
 def query(token, source, variables, *, transport=None, stage="query"):
     ensure(type(source) is str and source.lstrip().startswith("query ")
            and not re.search(r"\bmutation\b", source)
@@ -66,7 +89,7 @@ def query(token, source, variables, *, transport=None, stage="query"):
     except (OSError, TimeoutError, ssl.SSLError):
         raise ProbeFailure("transport_error", stage) from None
     if type(result) is dict and result.get("errors"):
-        raise ProbeFailure("graphql_rejected", stage)
+        raise ProbeFailure(safe_graphql_reason(result["errors"]), stage)
     if type(result) is not dict or type(result.get("data")) is not dict:
         raise ProbeFailure("malformed_response", stage)
     return result["data"]
@@ -109,11 +132,11 @@ def main():
     try:
         ensure(os.environ.get("GITHUB_REPOSITORY") == "Megasoftdotnet/HAIA-Dev01-Witness"
                and os.environ.get("GITHUB_REF") == "refs/heads/main"
-               and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch")
+               and os.environ.get("GITHUB_EVENT_NAME") in ("workflow_dispatch", "push"))
         run(os.environ["RAILWAY_READONLY_VIEWER_TOKEN"],
             os.environ["PREVIEW_PROJECT_ID"], os.environ["PREVIEW_ENVIRONMENT_ID"],
             os.environ["PREVIEW_OPERATOR_ID"],
-            "2252cdfc-5043-4ab7-9ffd-d6a64d091e8e")
+            "4609cf38-f190-4a91-b9ba-b035511c7acd")
         print("VIEWER_READ_QUERIES_PASS__SCOPE_STILL_REQUIRES_OAUTH_CONFIRMATION")
         return 0
     except ProbeFailure as exc:
