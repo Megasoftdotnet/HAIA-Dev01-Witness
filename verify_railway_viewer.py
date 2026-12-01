@@ -141,7 +141,11 @@ def query(token, source, variables, *, transport=None, stage="query"):
     return result["data"]
 
 
-def run(token, project, environment, operator, deployment, *, transport=None):
+def run(token, project, environment, operator, deployment, *, transport=None, access_only=False):
+    """Read-only access diagnostic; access_only never attests execution.
+
+    Strict mode preserves the existing refusal when deployment logs are denied.
+    """
     ensure(type(token) is str and 24 <= len(token) <= 4096
            and all(type(v) is str and UUID.fullmatch(v)
                    for v in (project, environment, operator, deployment)))
@@ -195,8 +199,12 @@ def run(token, project, environment, operator, deployment, *, transport=None):
             type(inventory.get("pageInfo")) is not dict):
         raise ProbeFailure("invalid_shape", "sandboxes")
     if logs_denied:
+        if access_only:
+            # Only access to project/deployment/inventory was confirmed.
+            # Never use this output for witness approval, signing or release.
+            return "ACCESS_ONLY_LOGS_DENIED_NO_EXECUTION_ATTESTATION"
         raise ProbeFailure("oauth_permission_denied", "deployment_logs_after_sandbox_check")
-    return True
+    return "ACCESS_ONLY_LOGS_READABLE_NO_EXECUTION_ATTESTATION" if access_only else True
 
 
 def main():
@@ -205,11 +213,12 @@ def main():
                and os.environ.get("GITHUB_REF") == "refs/heads/main"
                and os.environ.get("GITHUB_EVENT_NAME") in ("workflow_dispatch", "push"))
         verify_oauth_identity(os.environ["RAILWAY_READONLY_VIEWER_TOKEN"])
-        run(os.environ["RAILWAY_READONLY_VIEWER_TOKEN"],
+        result = run(os.environ["RAILWAY_READONLY_VIEWER_TOKEN"],
             os.environ["PREVIEW_PROJECT_ID"], os.environ["PREVIEW_ENVIRONMENT_ID"],
             os.environ["PREVIEW_OPERATOR_ID"],
-            "4609cf38-f190-4a91-b9ba-b035511c7acd")
-        print("VIEWER_READ_QUERIES_PASS__SCOPE_STILL_REQUIRES_OAUTH_CONFIRMATION")
+            "4609cf38-f190-4a91-b9ba-b035511c7acd", access_only=True)
+        # Success means scoped access check ONLY; no signature or delivery assertion.
+        print("VIEWER_" + result + "__WITNESS_EXECUTION_STILL_UNVERIFIED")
         return 0
     except ProbeFailure as exc:
         # Fixed labels only; no provider-controlled content reaches the logs.
