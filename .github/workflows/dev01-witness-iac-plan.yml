@@ -1,0 +1,44 @@
+# READ ONLY: never apply on PR, push or merge; no sandbox or deployment.
+name: dev01-witness Railway IaC PLAN only
+on:
+  push:
+    branches: ['review/dev01-private-refresh-witness-20261202']
+    paths:
+      - '.railway/**'
+      - '.github/workflows/dev01-witness-iac-plan.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: read
+concurrency:
+  group: dev01-witness-iac-readonly
+  cancel-in-progress: true
+jobs:
+  plan-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check isolated staging-only token presence without printing it
+        id: gate
+        env:
+          STAGING_TOKEN: ${{ secrets.HAIA_DEV01_WITNESS_STAGING_TOKEN }}
+        run: |
+          if [ -z "$STAGING_TOKEN" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::PLAN_NOT_RUN: dedicated dev01-witness staging project token not yet connected"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install pinned Railway IaC SDK
+        if: steps.gate.outputs.configured == 'true'
+        run: npm install --no-save --no-audit --no-fund railway@3.17.0
+      - name: Railway config plan only; NEVER apply
+        if: steps.gate.outputs.configured == 'true'
+        uses: railwayapp/config@v1
+        with:
+          command: plan
+          environment: staging
+          railway-token: ${{ secrets.HAIA_DEV01_WITNESS_STAGING_TOKEN }}
