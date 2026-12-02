@@ -25,8 +25,9 @@ def check(path, repo, reviewed, environment, secret):
     assert "${{ secrets." + secret + " }}" in text
     assert "${{ secrets.GITHUB_TOKEN }}" not in text
     assert "config plan --environment staging --out " in text
-    assert not re.search(r"(?m)^\s*(?!#).*\brailway config apply\b", text)
-    assert not re.search(r"(?m)^\s*(?!#).*\brailway (?:deploy|up|run|connect|service)\b", text)
+    executable="\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    assert not re.search(r"(?m)^\s*.*\brailway config apply\b", executable)
+    assert not re.search(r"(?m)^\s*.*\brailway (?:deploy|up|run|connect|service)\b", executable)
     assert "exit 4" in text and "DENIED_ENVIRONMENT_SECRET_NOT_CONFIGURED" in text
 
     actions = re.findall(r"(?m)^\s*-?\s*uses:\s*([^\s#]+)", text)
