@@ -112,7 +112,18 @@ class PrivateWitnessBrokerTests(unittest.TestCase):
             with self.subTest(name=name),self.assertRaises(Exception):
                 self.call(**{name:bad})
             self.assertNotIn("verified_process",self.calls)
+            self.assertFalse((self.root/("consumed-grant-"+"f"*32)).exists())
             self.calls.clear()
+    def test_witness_can_retry_only_after_read_only_oauth_scope_repair(self):
+        def denied(*_args,**_kw):
+            return "ACCESS_ONLY_LOGS_DENIED_NO_EXECUTION_ATTESTATION"
+        with self.assertRaisesRegex(broker.WitnessBlocked,"READ_ONLY_EVIDENCE_UNAVAILABLE"):
+            self.call(scope=denied)
+        self.assertFalse((self.root/("consumed-grant-"+"f"*32)).exists())
+        self.calls.clear()
+        self.assertTrue(self.call()["signed_result_delivered"])
+        self.assertTrue((self.root/("consumed-grant-"+"f"*32)).exists())
+
     def test_invalid_permissions_never_read_secret(self):
         p=self.root/"signer-seed-hex"
         p.chmod(0o644)
