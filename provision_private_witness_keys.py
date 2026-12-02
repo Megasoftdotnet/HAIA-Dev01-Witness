@@ -18,7 +18,7 @@ def provision():
     if os.environ.get("HAIA_PRIVATE_WITNESS_KEY_PROVISION") != "YES_ON_DEDICATED_WITNESS_HOST":
         raise WitnessBlocked("PRIVATE_KEY_PROVISION_NOT_APPROVED")
     root=broker.ROOT
-    seed_path, public_path = root / "signer-seed-hex", ROOT / "signer-public-hex"
+    seed_path, public_path = root / "signer-seed-hex", root / "signer-public-hex"
     # Never overwrite or rotate automatically. Refuse partial state.
     if seed_path.exists() or public_path.exists() or seed_path.is_symlink() or public_path.is_symlink():
         raise WitnessBlocked("PRIVATE_SIGNER_ALREADY_EXISTS")
