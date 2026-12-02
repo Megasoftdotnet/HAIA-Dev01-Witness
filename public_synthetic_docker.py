@@ -42,7 +42,7 @@ RUN_TESTS = (
     "sys.exit(0 if r.wasSuccessful() else 3)\n"
 )
 # Only the fixed preflight program is allowed to run before any project code.
-PRECHECK = String.raw if False else r"""
+PRECHECK = r"""
 import json, os, socket, pathlib, errno
 def status(k):
  for line in pathlib.Path('/proc/self/status').read_text().splitlines():
@@ -96,7 +96,9 @@ def call(argv, timeout=15, allowed=(0,)):
     p=subprocess.run(argv,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
                      text=True,timeout=timeout,check=False)
     if p.returncode not in allowed:
-        raise RuntimeError("COMMAND_FAILED: "+argv[0]+" code="+str(p.returncode))
+        # Trusted Docker CLI diagnostic only: redact non-alphanumeric material.
+        category=re.sub(r"[^A-Za-z0-9 .,_:/()=-]", "?", p.stderr[:400])
+        raise RuntimeError("COMMAND_FAILED: "+argv[0]+" "+argv[1]+" code="+str(p.returncode)+" detail="+category)
     if len(p.stdout)>32000: raise RuntimeError("OUTPUT_TOO_LARGE")
     return p
 def safe_extract(raw,destination):
