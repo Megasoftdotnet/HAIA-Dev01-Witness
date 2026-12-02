@@ -27,11 +27,22 @@ class OAuthBlocked(ValueError):
     pass
 
 def _load(path):
-    st=os.lstat(path)
-    if not stat.S_ISREG(st.st_mode) or st.st_nlink!=1 or st.st_mode&0o077 or st.st_uid!=os.getuid():
-        raise OAuthBlocked("UNSAFE_TOKEN_FILE")
-    with open(path,"rb") as file:
-        raw=file.read(MAX+1)
+    # O_NOFOLLOW plus fstat on the SAME descriptor closes lstat/open races.
+    # The whole parent token directory must also be private to the broker UID.
+    try:
+        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC)
+    except OSError:
+        raise OAuthBlocked("CREDENTIAL_STORE_NOT_PROVISIONED") from None
+    try:
+        st=os.fstat(fd)
+        if (not stat.S_ISREG(st.st_mode) or st.st_nlink!=1
+                or st.st_mode&0o077 or st.st_uid!=os.getuid()
+                or st.st_size>MAX):
+            raise OAuthBlocked("UNSAFE_TOKEN_FILE")
+        with os.fdopen(fd,"rb",closefd=False) as file:
+            raw=file.read(MAX+1)
+    finally:
+        os.close(fd)
     if len(raw)>MAX:raise OAuthBlocked("TOKEN_FILE_TOO_LARGE")
     try:data=json.loads(raw)
     except (UnicodeError,ValueError):raise OAuthBlocked("TOKEN_FILE_INVALID") from None
@@ -92,7 +103,10 @@ def access_token(store,client_id,client_secret,*,now=None,exchange=_exchange):
         lockpath=path.parent/"viewer-token.lock"
         lockfd=os.open(lockpath,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
         try:
-            os.fchmod(lockfd,0o600)
+            lock_st=os.fstat(lockfd)
+            if (not stat.S_ISREG(lock_st.st_mode) or lock_st.st_nlink!=1
+                    or lock_st.st_uid!=os.getuid() or lock_st.st_mode&0o077):
+                raise OAuthBlocked("UNSAFE_TOKEN_LOCK")
             fcntl.flock(lockfd,fcntl.LOCK_EX)
             data=_load(path)
             if data["expires_at"]-now>120:return data["access_token"]
