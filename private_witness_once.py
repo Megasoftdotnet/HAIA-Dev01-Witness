@@ -63,6 +63,13 @@ def checked_root():
         "GITHUB_WORKSPACE", "WSL_INTEROP"
     )):
         raise WitnessBlocked("PRIVATE_WITNESS_HOST_REQUIRED")
+    # Signing cannot share the untrusted-code Worker host, container or WSL.
+    if (Path("/opt/haia-worker").exists()
+            or Path("/.dockerenv").exists() or Path("/run/.containerenv").exists()
+            or any(os.environ.get(name) for name in (
+                "WSL_DISTRO_NAME", "HAIA_DEV01_PYTHON_WORKER_SECRET",
+                "HAIA_DEV01_PINNED_PYTHON_IMAGE"))):
+        raise WitnessBlocked("WITNESS_AND_WORKER_MUST_BE_SEPARATE")
     try:
         st = ROOT.lstat()
         if (not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid()
