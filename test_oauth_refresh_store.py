@@ -1,0 +1,60 @@
+"""Offline rotation tests; tokens are dummy literals, never network/CI secrets."""
+import json
+import os
+import pathlib
+import stat
+import tempfile
+import unittest
+import oauth_refresh_store as mod
+
+class RefreshTests(unittest.TestCase):
+ def setUp(self):
+  self.tmp=tempfile.TemporaryDirectory(prefix="haia-oauth-")
+  self.root=pathlib.Path(self.tmp.name)
+  self.root.chmod(0o700)
+  self.path=self.root/"viewer-token.json"
+  self.old="old-access-"+"a"*30
+  self.refresh="old-refresh-"+"b"*30
+  self.path.write_text(json.dumps(dict(access_token=self.old,refresh_token=self.refresh,expires_at=100)),encoding="utf-8")
+  self.path.chmod(0o600)
+ def tearDown(self):self.tmp.cleanup()
+ def exchange(self,client,secret,token):
+  self.assertEqual(token,self.refresh)
+  return dict(access_token="new-access-"+"c"*30,refresh_token="new-refresh-"+"d"*30,
+      token_type="Bearer",expires_in=3600,scope="openid offline_access project:viewer")
+ def call(self,**kwargs):
+  return mod.access_token(str(self.path),"clientid12345","clientsecret12345",now=200,exchange=kwargs.pop("exchange",self.exchange))
+ def test_rotates_and_preserves_new_refresh_token(self):
+  new=self.call()
+  self.assertTrue(new.startswith("new-access-"))
+  data=json.loads(self.path.read_text())
+  self.assertEqual(data["refresh_token"],"new-refresh-"+"d"*30)
+  self.assertEqual(data["expires_at"],3800)
+  self.assertEqual(stat.S_IMODE(self.path.stat().st_mode),0o600)
+  self.assertEqual(self.call(exchange=lambda *_:self.fail("unneeded second refresh")),new)
+ def test_reject_scope_downgrade_and_does_not_overwrite(self):
+  self.assertRaisesRegex(mod.OAuthBlocked,"OAUTH_SCOPE_CHANGED",lambda:self.call(exchange=lambda *_:dict(
+   access_token="new-access-"+"c"*30,refresh_token="rotated-"+"d"*30,token_type="Bearer",
+   expires_in=3600,scope="openid offline_access project:member")))
+  self.assertEqual(json.loads(self.path.read_text())["refresh_token"],self.refresh)
+ def test_reject_symlink_and_permissive_mode(self):
+  self.path.chmod(0o644)
+  self.assertRaisesRegex(mod.OAuthBlocked,"UNSAFE_TOKEN_FILE",self.call)
+  self.path.unlink()
+  outside=self.root/"shadow.json";outside.write_text("{}");outside.chmod(0o600)
+  self.path.symlink_to(outside)
+  self.assertRaisesRegex(mod.OAuthBlocked,"UNSAFE_TOKEN_FILE",self.call)
+ def test_missing_store_does_not_make_credentials(self):
+  self.path.unlink()
+  self.assertRaisesRegex(mod.OAuthBlocked,"CREDENTIAL_STORE_NOT_PROVISIONED",self.call)
+ def test_reject_unexpected_response_and_never_expose_secret(self):
+  try:
+   self.call(exchange=lambda *_:{"error":"secret password is invalid"})
+  except mod.OAuthBlocked as ex:
+   self.assertEqual(str(ex),"OAUTH_REFRESH_REPLY_INVALID")
+   self.assertNotIn("password",str(ex))
+  else:self.fail("should fail")
+ def test_fails_with_public_directory(self):
+  self.root.chmod(0o755)
+  self.assertRaisesRegex(mod.OAuthBlocked,"UNSAFE_TOKEN_DIRECTORY",self.call)
+if __name__=="__main__":unittest.main()
