@@ -5,6 +5,7 @@ Railway, publish an artifact or authorize release. The only code permitted in
 Docker is the two pinned public calculator archives from independent witness.
 Test results are local observations, NOT a signed external attestation.
 """
+import base64
 import hashlib
 import json
 import os
@@ -212,12 +213,20 @@ def main():
              "source_sha256":SOURCE,"candidate_sha256":CANDIDATE,
              "beforeExit":3,"afterExit":0,"recheckExit":0,
              "realDockerRun":True,"independentWitnessSigned":False,
-             "realCustomerZip":False,"releaseAllowed":False}
+             "realCustomerZip":False,"releaseAllowed":False,
+             "githubCommitSha":os.environ.get("GITHUB_SHA",""),
+             "repository":EXPECTED_REPO,"runner":"github-hosted"}
     data=json.dumps(payload,sort_keys=True,separators=(",",":"))
     print("HAIA_22_REAL_DOCKER_CHECKS_PASS="+str(len(evidence)))
     print("HAIA_PUBLIC_SYNTHETIC_RECEIPT_SHA256="+sha(data.encode()))
-    # No complete receipt is uploaded to GitHub artifacts or stored anywhere.
-    # Outputs in logs are observations, not proof against runner compromise.
+    # The public receipt is a harmless, no-secret handoff to a separate job.
+    # It is never an authorization to run user ZIPs or release HAIA code.
+    output=os.environ.get("GITHUB_OUTPUT")
+    if not output:raise RuntimeError("GITHUB_OUTPUT_REQUIRED")
+    raw=(data+"\\n").encode()
+    with open(output,"a",encoding="utf-8") as fp:
+        fp.write("receipt_b64="+base64.b64encode(raw).decode("ascii")+"\\n")
+    # No file/artifact or signing key is copied into Docker; separate job verifies.
 if __name__=="__main__":
     try:main()
     except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired,json.JSONDecodeError) as e:
