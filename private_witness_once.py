@@ -23,8 +23,8 @@ ROOT = Path("/var/lib/haia-private-witness")
 PROJECT = "792b404f-2b20-4fce-86b4-033dc1a60bf3"
 ENVIRONMENT = "cbec7be6-4f9e-4f4d-89ea-9a19883be7b8"
 OPERATOR = "d031860b-3210-400b-bafa-4e985151d091"
-HEX64 = re.compile(r"[a-f0-9]{64}\\Z")
-UUID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\\Z")
+HEX64 = re.compile(r"[a-f0-9]{64}\Z")
+UUID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\Z")
 
 
 class WitnessBlocked(ValueError):
