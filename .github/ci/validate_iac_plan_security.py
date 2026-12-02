@@ -48,7 +48,8 @@ def check(path, repo, reviewed, environment, secret):
     assert len(body)>6
     source="\n".join(body)+"\n"
     base={"EVENT":"workflow_dispatch","REPO":repo,"REF":"refs/heads/main",
-          "ACTOR":"Megasoftdotnet","REQUESTED_SHA":reviewed}
+          "ACTOR":"Megasoftdotnet","TRIGGERING_ACTOR":"Megasoftdotnet",
+          "ATTEMPT":"1","REQUESTED_SHA":reviewed}
     def trial(changes, expected_ok):
         with tempfile.TemporaryDirectory() as tmp:
             output=Path(tmp)/"out"
@@ -69,11 +70,13 @@ def check(path, repo, reviewed, environment, secret):
       {"REF":"refs/heads/feature/unsafe"},
       {"REF":"refs/heads/security/dev01-private-cloud-attestation-20261202"},
       {"ACTOR":"unauthorized-contributor"},
+      {"TRIGGERING_ACTOR":"attacker-rerunner"},
+      {"ATTEMPT":"2"},
       {"REQUESTED_SHA":"0"*40},
       {"REQUESTED_SHA":""},
     ]
     for case in denied:trial(case,False)
-    print("SECURITY_GATE_OK: 1 accepted reviewed-main case; 8 hostile contexts rejected; no secrets used")
+    print("SECURITY_GATE_OK: 1 accepted reviewed-main case; 10 hostile contexts rejected; no secrets used")
 
 if __name__=="__main__":
     if len(sys.argv)!=6:sys.exit("usage: validate_iac_plan_security.py <workflow> <repo> <sha> <env> <secret>")
