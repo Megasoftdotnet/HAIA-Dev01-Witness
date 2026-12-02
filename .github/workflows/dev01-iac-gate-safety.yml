@@ -1,0 +1,31 @@
+# Unprivileged security test for secret-bearing manual workflows.
+# THIS job never has an environment or any Railway/GitHub secrets.
+name: Dev01 Witness IaC workflow security gate (no secrets)
+on:
+  push:
+    branches:
+      - review/dev01-private-refresh-witness-20261202
+    paths:
+      - '.github/workflows/dev01-witness-iac-plan.yml'
+      - '.github/workflows/dev01-iac-gate-safety.yml'
+      - '.github/ci/validate_iac_plan_security.py'
+permissions:
+  contents: read
+jobs:
+  reject-untrusted-contexts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Execute source-of-truth guard against eight unauthorized contexts
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/ci/validate_iac_plan_security.py \
+            .github/workflows/dev01-witness-iac-plan.yml \
+            Megasoftdotnet/HAIA-Dev01-Witness \
+            a9aaa11001e576894d69d562e99917c4e175245f \
+            haia-dev01-witness-plan-review \
+            HAIA_DEV01_WITNESS_STAGING_TOKEN
