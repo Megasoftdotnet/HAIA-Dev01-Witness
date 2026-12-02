@@ -86,6 +86,30 @@ def _utf8_file(name):
         raise WitnessBlocked("WITNESS_CONFIG_INVALID") from None
 
 
+def claim_exact_once(grant_id):
+    # Durable, crash-safe consume-before-network. Unknown delivery is NOT a retry.
+    if type(grant_id) is not str or not re.fullmatch(r"[a-f0-9]{32}",grant_id):
+        raise WitnessBlocked("PRIVATE_GRANT_ID_INVALID")
+    path=ROOT / ("consumed-grant-" + grant_id)
+    try:
+        fd=os.open(path,os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW|os.O_CLOEXEC,0o600)
+    except FileExistsError:
+        raise WitnessBlocked("PRIVATE_WITNESS_GRANT_ALREADY_USED") from None
+    except OSError:
+        raise WitnessBlocked("PRIVATE_WITNESS_LEDGER_UNAVAILABLE") from None
+    try:
+        with os.fdopen(fd,"wb") as out:
+            out.write(b"ONE_SHOT_CONSUMED\\n")
+            out.flush()
+            os.fsync(out.fileno())
+        dfd=os.open(ROOT,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+        try:os.fsync(dfd)
+        finally:os.close(dfd)
+    except OSError:
+        # Do not erase an uncertain consume marker; refusal remains permanent.
+        raise WitnessBlocked("PRIVATE_WITNESS_LEDGER_UNAVAILABLE") from None
+
+
 def execute(*, acquire=oauth_refresh_store.access_token,
             scope=verify_railway_viewer.run, identity=verify_railway_viewer.verify_oauth_identity,
             processor=witness.process):
@@ -105,6 +129,7 @@ def execute(*, acquire=oauth_refresh_store.access_token,
     if (type(grant) is not dict or grant.get("project_id") != PROJECT
             or grant.get("environment_id") != ENVIRONMENT):
         raise WitnessBlocked("SIGNED_GRANT_SCOPE_INVALID")
+    claim_exact_once(grant.get("grant_id"))
     token = acquire(str(ROOT / "viewer-token.json"), client_id, client_secret)
     # Scope check must be from the current rotated credential, NOT a saved label.
     identity(token)
