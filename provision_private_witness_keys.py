@@ -9,14 +9,16 @@ from pathlib import Path
 import stat
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat, PublicFormat, NoEncryption
-from private_witness_once import ROOT, checked_root, WitnessBlocked
+import private_witness_once as broker
+from private_witness_once import WitnessBlocked
 
 
 def provision():
-    checked_root()
+    broker.checked_root()
     if os.environ.get("HAIA_PRIVATE_WITNESS_KEY_PROVISION") != "YES_ON_DEDICATED_WITNESS_HOST":
         raise WitnessBlocked("PRIVATE_KEY_PROVISION_NOT_APPROVED")
-    seed_path, public_path = ROOT / "signer-seed-hex", ROOT / "signer-public-hex"
+    root=broker.ROOT
+    seed_path, public_path = root / "signer-seed-hex", ROOT / "signer-public-hex"
     # Never overwrite or rotate automatically. Refuse partial state.
     if seed_path.exists() or public_path.exists() or seed_path.is_symlink() or public_path.is_symlink():
         raise WitnessBlocked("PRIVATE_SIGNER_ALREADY_EXISTS")
@@ -36,7 +38,7 @@ def provision():
             if (not stat.S_ISREG(st.st_mode) or st.st_mode&0o077
                     or st.st_uid!=os.geteuid() or st.st_nlink!=1):
                 raise WitnessBlocked("PRIVATE_SIGNER_FILE_UNSAFE")
-        dfd=os.open(ROOT,os.O_RDONLY|os.O_DIRECTORY)
+        dfd=os.open(root,os.O_RDONLY|os.O_DIRECTORY)
         try: os.fsync(dfd)
         finally: os.close(dfd)
     except Exception:
