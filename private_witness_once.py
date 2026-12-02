@@ -33,7 +33,7 @@ class WitnessBlocked(ValueError):
 
 def protected_bytes(path, *, maximum=8192):
     """O_NOFOLLOW+fstat: reject symlink replacement between check and open."""
-    if type(path) is not Path or path.parent != ROOT or path.name not in {
+    if not isinstance(path, Path) or path.parent != ROOT or path.name not in {
         "oauth-client-id", "oauth-client-secret", "signer-seed-hex",
         "signer-public-hex", "grant-public-hex", "approved-grant.json",
         "approved-deployment-id"
