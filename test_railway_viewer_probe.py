@@ -301,5 +301,18 @@ class ViewerProbeTests(unittest.TestCase):
         self.assertEqual(error.exception.reason, "invalid_shape")
 
 
+    def test_expired_token_does_not_trigger_unsafe_refresh_in_ephemeral_actions(self):
+        from oauth_refresh_store import OAuthBlocked
+        with self.assertRaisesRegex(OAuthBlocked, "PERSISTENT_BROKER_REQUIRED"):
+            probe.acquire_access_token({
+                "GITHUB_ACTIONS":"true",
+                "RAILWAY_OAUTH_CLIENT_ID":"example-client",
+                "RAILWAY_OAUTH_CLIENT_SECRET":"example-secret",
+                "HAIA_VIEWER_OAUTH_TOKEN_STORE":"/protected/viewer-token.json"})
+    def test_existing_access_token_path_preserved_without_durable_store(self):
+        token="test-probe-access-token-not-a-secret"
+        self.assertEqual(probe.acquire_access_token({"RAILWAY_READONLY_VIEWER_TOKEN":token}),token)
+
+
 if __name__ == "__main__":
     unittest.main()
