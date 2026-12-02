@@ -57,4 +57,21 @@ class RefreshTests(unittest.TestCase):
  def test_fails_with_public_directory(self):
   self.root.chmod(0o755)
   self.assertRaisesRegex(mod.OAuthBlocked,"UNSAFE_TOKEN_DIRECTORY",self.call)
+ def test_hardlinked_token_file_never_read_or_rotated(self):
+  other=self.root/"other-token.json"
+  os.link(self.path,other)
+  self.assertRaisesRegex(mod.OAuthBlocked,"UNSAFE_TOKEN_FILE",self.call)
+ def test_existing_public_lock_file_denied_without_chmod(self):
+  lock=self.root/"viewer-token.lock"
+  lock.write_text("bad")
+  lock.chmod(0o644)
+  self.assertRaisesRegex(mod.OAuthBlocked,"UNSAFE_TOKEN_LOCK",self.call)
+  self.assertEqual(stat.S_IMODE(lock.stat().st_mode),0o644)
+ def test_symlinked_token_file_denied_before_read(self):
+  target=self.root/"outside.json"
+  target.write_text(self.path.read_text())
+  target.chmod(0o600)
+  self.path.unlink()
+  self.path.symlink_to(target)
+  self.assertRaisesRegex(mod.OAuthBlocked,"UNSAFE_TOKEN_FILE",self.call)
 if __name__=="__main__":unittest.main()
