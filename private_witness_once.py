@@ -87,6 +87,19 @@ def _utf8_file(name):
         raise WitnessBlocked("WITNESS_CONFIG_INVALID") from None
 
 
+def reject_reused_grant(grant_id):
+    """Read-only guard before OAuth; atomic O_EXCL claim remains authoritative."""
+    if type(grant_id) is not str or not re.fullmatch(r"[a-f0-9]{32}", grant_id):
+        raise WitnessBlocked("PRIVATE_GRANT_ID_INVALID")
+    try:
+        (ROOT / ("consumed-grant-" + grant_id)).lstat()
+    except FileNotFoundError:
+        return
+    except OSError:
+        raise WitnessBlocked("PRIVATE_WITNESS_LEDGER_UNAVAILABLE") from None
+    raise WitnessBlocked("PRIVATE_WITNESS_GRANT_ALREADY_USED")
+
+
 def claim_exact_once(grant_id):
     # Durable, crash-safe consume-before-network. Unknown delivery is NOT a retry.
     if type(grant_id) is not str or not re.fullmatch(r"[a-f0-9]{32}",grant_id):
@@ -137,7 +150,9 @@ def execute(*, acquire=oauth_refresh_store.access_token,
                        ENVIRONMENT, int(time.time()))
     except (TypeError, ValueError):
         raise WitnessBlocked("SIGNED_GRANT_INVALID") from None
-    claim_exact_once(grant.get("grant_id"))
+    # Avoid burning the one-shot grant when OAuth lacks Viewer scope or
+    # deployment logs are forbidden. Replays still fail BEFORE credential use.
+    reject_reused_grant(grant.get("grant_id"))
     token = acquire(str(ROOT / "viewer-token.json"), client_id, client_secret)
     # Scope check must be from the current rotated credential, NOT a saved label.
     identity(token)
@@ -145,6 +160,9 @@ def execute(*, acquire=oauth_refresh_store.access_token,
                     deployment=deployment, access_only=True)
     if outcome != "ACCESS_ONLY_LOGS_READABLE_NO_EXECUTION_ATTESTATION":
         raise WitnessBlocked("READ_ONLY_EVIDENCE_UNAVAILABLE")
+    # The durable O_EXCL ledger starts immediately before any signing/delivery.
+    # Two concurrent requests cannot both pass this final atomic claim.
+    claim_exact_once(grant.get("grant_id"))
     # Only the independently reviewed witness implementation may sign, and
     # ONLY after verifying the exact sandbox lifecycle and pinned logs.
     if processor(grant, deployment, signer_seed, signer_public, grant_public,
