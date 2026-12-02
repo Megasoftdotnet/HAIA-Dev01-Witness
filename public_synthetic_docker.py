@@ -29,7 +29,7 @@ CONFIG = [
     "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
     "--read-only", "--pids-limit", "64", "--memory", "256m",
     "--memory-swap", "256m", "--cpus", "0.5",
-    "--ipc", "private", "--pid", "private",
+    "--ipc", "private", # PID namespace is private by Docker default
     "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=16m",
 ]
 CHECK_NAMES = frozenset(CHECKS)
@@ -159,7 +159,7 @@ def main():
         # Preflight executes only fixed, reviewed detector, never the project.
         make_container(names[0],["python3","-I","-B","-c",PRECHECK])
         cfg=docker_inspect(names[0]).get("HostConfig",{})
-        evidence["privileged_policy"]=cfg.get("Privileged") is False and cfg.get("NetworkMode")=="none" and cfg.get("IpcMode")=="private"
+        evidence["privileged_policy"]=cfg.get("Privileged") is False and cfg.get("NetworkMode")=="none" and cfg.get("IpcMode")=="private" and cfg.get("PidMode") in ("","private")
         evidence["root_readonly"]=cfg.get("ReadonlyRootfs") is True
         evidence["pids"]=cfg.get("PidsLimit")==64
         evidence["memory"]=0<cfg.get("Memory",0)<=268435456
