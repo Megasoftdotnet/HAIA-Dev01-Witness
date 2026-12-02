@@ -314,5 +314,25 @@ class ViewerProbeTests(unittest.TestCase):
         self.assertEqual(probe.acquire_access_token({"RAILWAY_READONLY_VIEWER_TOKEN":token}),token)
 
 
+    def test_scope_rejects_any_additional_project_even_if_preview_is_granted(self):
+        extra="00000000-0000-4000-8000-000000000001"
+        for projects in [
+            [{"id":self.project},{"id":extra}],
+            [{"id":extra},{"id":self.project}],
+            [{"id":self.project},{"id":self.project}],
+        ]:
+            observed=[]
+            def transport(payload):
+                observed.append(payload["query"])
+                return {"data":{"externalWorkspaces":[{"id":"workspace","projects":projects}]}}
+            with self.assertRaises(probe.ProbeFailure) as caught:
+                probe.run("test-nonsecret-viewer-token",self.project,
+                          self.environment,self.operator,self.deployment,
+                          transport=transport,access_only=True)
+            self.assertEqual(caught.exception.stage,"oauth_project_scope")
+            self.assertEqual(caught.exception.reason,"oauth_project_scope_exceeds_preview")
+            self.assertEqual(len(observed),1)
+
+
 if __name__ == "__main__":
     unittest.main()
