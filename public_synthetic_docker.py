@@ -223,9 +223,9 @@ def main():
     # It is never an authorization to run user ZIPs or release HAIA code.
     output=os.environ.get("GITHUB_OUTPUT")
     if not output:raise RuntimeError("GITHUB_OUTPUT_REQUIRED")
-    raw=(data+"\\n").encode()
+    raw=(data+"\n").encode()
     with open(output,"a",encoding="utf-8") as fp:
-        fp.write("receipt_b64="+base64.b64encode(raw).decode("ascii")+"\\n")
+        fp.write("receipt_b64="+base64.b64encode(raw).decode("ascii")+"\n")
     # No file/artifact or signing key is copied into Docker; separate job verifies.
 if __name__=="__main__":
     try:main()
