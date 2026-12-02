@@ -25,6 +25,8 @@ jobs:
     timeout-minutes: 5
     env:
       HAIA_CUSTOMER_ZIP: ''
+    outputs:
+      receipt_sha256: ${{ steps.runfixture.outputs.receipt_sha256 }}
     steps:
       - name: Checkout fixed public witness without retaining GitHub token
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -46,6 +48,7 @@ jobs:
           python3 -m pip install --disable-pip-version-check --no-cache-dir 'cryptography==46.0.3'
           python3 -m py_compile witness.py public_synthetic_docker.py
       - name: Execute only pinned public ZIP inside verified offline Docker
+        id: runfixture
         shell: bash
         run: |
           set -euo pipefail
@@ -62,3 +65,40 @@ jobs:
           test -z "$(docker ps -aq --filter 'name=^/haia-dev01-')"
 # Deliberately no upload-artifact, caches, permissions:write, secrets, keys,
 # environment, Railway operations, public domain, or delivery/release action.
+
+  separate-public-witness:
+    # No OIDC signing credentials are available to the Docker producer job.
+    # Only run against the trusted main branch after public synthetic checks.
+    needs: [public-fixed-zip]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Megasoftdotnet/HAIA-Dev01-Witness' && github.event.repository.private == false && github.actor == 'Megasoftdotnet' && needs.public-fixed-zip.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    steps:
+      - name: Checkout trusted main witness implementation only
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Install pinned verifier prerequisite on separate trusted runner
+        shell: bash
+        run: python3 -m pip install --disable-pip-version-check --no-cache-dir 'cryptography==46.0.3'
+      - name: Recompute fixture manifest and reject forged check/digest/replay
+        env:
+          RECEIPT_SHA: ${{ needs.public-fixed-zip.outputs.receipt_sha256 }}
+        run: |
+          python3 -m unittest -v test_verify_public_receipt
+          python3 verify_public_receipt.py
+      - name: Sign trusted-job provenance using GitHub Sigstore
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: public-receipt.json
+      - name: Verify GitHub-signed provenance for this public manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh attestation verify public-receipt.json --repo 'Megasoftdotnet/HAIA-Dev01-Witness'
+# Independent job signs ONLY a fixed public observation receipt. No release,
+# customer ZIP, Railway use, private code, signing seed, or privileged Worker.
