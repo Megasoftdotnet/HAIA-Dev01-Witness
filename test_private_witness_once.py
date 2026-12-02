@@ -23,6 +23,7 @@ class PrivateWitnessBrokerTests(unittest.TestCase):
             "approved-grant.json": json.dumps({
                 "project_id":broker.PROJECT,
                 "environment_id":broker.ENVIRONMENT,
+                "grant_id":"f"*32,
             }),
         }
         for key,value in self.files.items():
@@ -63,6 +64,16 @@ class PrivateWitnessBrokerTests(unittest.TestCase):
         self.assertEqual(self.calls,["refresh","identity","scope","verified_process"])
         self.assertTrue(result["signed_result_delivered"])
         self.assertFalse(result["release_allowed"])
+    def test_grant_replay_is_denied_before_rotating_oauth_or_resigning(self):
+        self.assertTrue(self.call()["signed_result_delivered"])
+        self.calls.clear()
+        with self.assertRaisesRegex(broker.WitnessBlocked,"PRIVATE_WITNESS_GRANT_ALREADY_USED"):
+            self.call()
+        self.assertEqual(self.calls,[])
+        marker=self.root/("consumed-grant-"+"f"*32)
+        self.assertTrue(marker.is_file())
+        self.assertEqual(marker.stat().st_mode & 0o077,0)
+
     def test_no_authentication_or_logs_denies_signing(self):
         for name,bad in [("acquire",lambda *_: (_ for _ in ()).throw(RuntimeError("refresh failed"))),
                          ("identity",lambda *_: (_ for _ in ()).throw(RuntimeError("401"))),
