@@ -97,7 +97,7 @@ def call(argv, timeout=15, allowed=(0,)):
                      text=True,timeout=timeout,check=False)
     if p.returncode not in allowed:
         # Trusted Docker CLI diagnostic only: redact non-alphanumeric material.
-        category=re.sub(r"[^A-Za-z0-9 .,_:/()=-]", "?", p.stderr[:400])
+        category=re.sub(r"[^A-Za-z0-9 .,_:/()=-]", "?", p.stderr[:1800])
         raise RuntimeError("COMMAND_FAILED: "+argv[0]+" "+argv[1]+" code="+str(p.returncode)+" detail="+category)
     if len(p.stdout)>32000: raise RuntimeError("OUTPUT_TOO_LARGE")
     return p
@@ -221,5 +221,5 @@ def main():
 if __name__=="__main__":
     try:main()
     except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired,json.JSONDecodeError) as e:
-        print("HAIA_SYNTHETIC_NOT_ATTESTED error="+type(e).__name__+":"+str(e)[:130],file=sys.stderr)
+        print("HAIA_SYNTHETIC_NOT_ATTESTED error="+type(e).__name__+":"+str(e)[:1500],file=sys.stderr)
         sys.exit(2)
