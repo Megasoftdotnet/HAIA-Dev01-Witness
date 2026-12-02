@@ -80,7 +80,8 @@ def _utf8_file(name):
 
 
 def execute(*, acquire=oauth_refresh_store.access_token,
-            scope=verify_railway_viewer.run, processor=witness.process):
+            scope=verify_railway_viewer.run, identity=verify_railway_viewer.verify_oauth_identity,
+            processor=witness.process):
     checked_root()
     client_id, client_secret = _utf8_file("oauth-client-id"), _utf8_file("oauth-client-secret")
     signer_seed, signer_public = _utf8_file("signer-seed-hex"), _utf8_file("signer-public-hex")
@@ -99,7 +100,7 @@ def execute(*, acquire=oauth_refresh_store.access_token,
         raise WitnessBlocked("SIGNED_GRANT_SCOPE_INVALID")
     token = acquire(str(ROOT / "viewer-token.json"), client_id, client_secret)
     # Scope check must be from the current rotated credential, NOT a saved label.
-    verify_railway_viewer.verify_oauth_identity(token)
+    identity(token)
     outcome = scope(token, PROJECT, ENVIRONMENT, OPERATOR,
                     deployment=deployment, access_only=True)
     if outcome != "ACCESS_ONLY_LOGS_READABLE_NO_EXECUTION_ATTESTATION":
