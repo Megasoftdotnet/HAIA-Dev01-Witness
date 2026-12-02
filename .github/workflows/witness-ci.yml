@@ -2,7 +2,7 @@ name: Verify public independent witness
 
 on:
   push:
-    branches: [main]
+    branches: [main, review/dev01-private-refresh-witness-20261202]
   pull_request:
     branches: [main]
   workflow_dispatch:
