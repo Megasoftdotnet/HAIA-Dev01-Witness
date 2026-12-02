@@ -4,7 +4,6 @@ This verifies exact public manifest values, scope, run binding and no release.
 Sigstore attests provenance of the checked bytes; it cannot prove that a
 compromised Docker host or malicious producer honestly measured isolation.
 """
-import base64
 import hashlib
 import json
 import os
@@ -40,23 +39,30 @@ def validate(data,repo,run_id,commit):
          raise EvidenceRejected("ISOLATION_CHECK_NOT_PASS")
  return True
 
+def expected_public_receipt(run_id,commit):
+ return dict(schema="haia.dev01.public-synthetic-observations.v1",
+  githubRunId=run_id,githubCommitSha=commit,repository=REPOSITORY,
+  runner="github-hosted",source_sha256=SOURCE,candidate_sha256=CANDIDATE,
+  checks={k:{"status":"PASS"} for k in sorted(CHECKS)},
+  beforeExit=3,afterExit=0,recheckExit=0,realDockerRun=True,
+  independentWitnessSigned=False,realCustomerZip=False,releaseAllowed=False)
+
 def main():
  if (os.getenv("GITHUB_EVENT_NAME")!="push" or
      os.getenv("GITHUB_REF")!="refs/heads/main" or
      os.getenv("RUNNER_ENVIRONMENT")!="github-hosted" or
      os.getenv("GITHUB_REPOSITORY")!=REPOSITORY):
      raise EvidenceRejected("TRUSTED_MAIN_ONLY")
- text=os.environ.get("RECEIPT_B64","")
- if len(text)>8192:raise EvidenceRejected("RECEIPT_TOO_LARGE")
- try:
-     raw=base64.b64decode(text,validate=True)
-     if len(raw)>6144:raise EvidenceRejected("RECEIPT_TOO_LARGE")
-     data=json.loads(raw)
- except (ValueError,UnicodeError):
-     raise EvidenceRejected("RECEIPT_INVALID") from None
+ digest=os.environ.get("RECEIPT_SHA","")
+ if len(digest)!=64 or not all(c in "0123456789abcdef" for c in digest):
+     raise EvidenceRejected("RECEIPT_DIGEST_INVALID")
+ data=expected_public_receipt(os.environ["GITHUB_RUN_ID"],os.environ["GITHUB_SHA"])
  validate(data,os.environ["GITHUB_REPOSITORY"],os.environ["GITHUB_RUN_ID"],
           os.environ["GITHUB_SHA"])
- # Serialize precisely the material provided by the separate runner.
+ raw=json.dumps(data,sort_keys=True,separators=(",",":")).encode()
+ if hashlib.sha256(raw).hexdigest()!=digest:
+     raise EvidenceRejected("RECEIPT_DIGEST_MISMATCH")
+ # Produce a canonical public manifest only after the isolated job succeeds.
  path=Path("public-receipt.json")
  path.write_bytes(raw)
  print("HAIA_PUBLIC_WITNESS_SEPARATE_JOB_VERIFIED=22")
