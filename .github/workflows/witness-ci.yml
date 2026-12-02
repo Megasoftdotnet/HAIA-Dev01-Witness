@@ -26,6 +26,6 @@ jobs:
       - name: Install pinned crypto dependency
         run: python -m pip install --disable-pip-version-check 'cryptography==46.0.3'
       - name: Compile public witness
-        run: python -m py_compile witness.py test_witness.py verify_railway_viewer.py test_railway_viewer_probe.py
+        run: python -m py_compile witness.py test_witness.py verify_railway_viewer.py test_railway_viewer_probe.py oauth_refresh_store.py test_oauth_refresh_store.py public_synthetic_docker.py
       - name: Run offline security regression
-        run: python -m unittest -v test_witness test_railway_viewer_probe
+        run: python -m unittest -v test_witness test_railway_viewer_probe test_oauth_refresh_store
