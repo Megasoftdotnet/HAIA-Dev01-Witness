@@ -31,8 +31,10 @@ def _load(path):
     # The whole parent token directory must also be private to the broker UID.
     try:
         fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC)
-    except OSError:
+    except FileNotFoundError:
         raise OAuthBlocked("CREDENTIAL_STORE_NOT_PROVISIONED") from None
+    except OSError:
+        raise OAuthBlocked("UNSAFE_TOKEN_FILE") from None
     try:
         st=os.fstat(fd)
         if (not stat.S_ISREG(st.st_mode) or st.st_nlink!=1
