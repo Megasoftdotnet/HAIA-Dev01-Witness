@@ -210,5 +210,96 @@ class ViewerProbeTests(unittest.TestCase):
                         "mutation { redeploy }", {}, transport=lambda _: self.fail("called"))
 
 
+    def test_latest_scoped_deployment_selected_after_previous_deployment_removed(self):
+        active = "5f98e991-9a53-4626-a064-2ed4088956d2"
+        seen = []
+
+        def transport(payload):
+            q = payload["query"]
+            self.assertTrue(q.lstrip().startswith("query "))
+            self.assertNotIn("mutation", q.lower())
+            if "externalWorkspaces" in q:
+                return {"data": {"externalWorkspaces": [{
+                    "id": "workspace", "projects": [{"id": self.project}]}]}}
+            if "deployments(" in q:
+                self.assertEqual(payload["variables"]["input"],
+                                 {"projectId": self.project, "environmentId": self.environment,
+                                  "serviceId": self.operator})
+                return {"data": {"deployments": {"edges": [
+                    {"node": {"id": "11111111-1111-4111-8111-111111111111", "status": "FAILED"}},
+                    {"node": {"id": active, "status": "SUCCESS"}},
+                    {"node": {"id": self.deployment, "status": "REMOVED"}}]}}}
+            if "deploymentLogs(" in q:
+                self.assertEqual(payload["variables"]["id"], active)
+                seen.append(active)
+                return {"errors": [{"extensions": {"code": "FORBIDDEN"},
+                                    "message": "not authorized to read deployment logs"}]}
+            if "sandboxes(" in q:
+                return {"data": {"sandboxes": {"edges": [],
+                   "pageInfo": {"hasNextPage": False, "endCursor": None}}}}
+            self.fail("unexpected read operation")
+
+        result = probe.run("test-nonsecret-viewer-token", self.project,
+                           self.environment, self.operator, None,
+                           transport=transport, access_only=True)
+        self.assertEqual(result, "ACCESS_ONLY_LOGS_DENIED_NO_EXECUTION_ATTESTATION")
+        self.assertEqual(seen, [active])
+
+    def test_dynamic_probe_requires_provider_scoped_healthy_deployment(self):
+        def transport(payload):
+            if "externalWorkspaces" in payload["query"]:
+                return {"data": {"externalWorkspaces": [
+                    {"id": "workspace", "projects": [{"id": self.project}]}]}}
+            if "deployments(" in payload["query"]:
+                return {"data": {"deployments": {"edges": [
+                    {"node": {"id": self.deployment, "status": "REMOVED"}}]}}}
+            self.fail("no logs or sandbox read when no healthy deployment exists")
+        with self.assertRaises(probe.ProbeFailure) as error:
+            probe.run("test-nonsecret-viewer-token", self.project,
+                      self.environment, self.operator, None,
+                      transport=transport, access_only=True)
+        self.assertEqual((error.exception.stage, error.exception.reason),
+                         ("deployments", "no_pinned_or_healthy_deployment"))
+
+    def test_pinned_deployment_retains_explicit_binding(self):
+        recent = "5f98e991-9a53-4626-a064-2ed4088956d2"
+        observed = []
+        def transport(payload):
+            q = payload["query"]
+            if "externalWorkspaces" in q:
+                return {"data": {"externalWorkspaces": [
+                    {"id": "workspace", "projects": [{"id": self.project}]}]}}
+            if "deployments(" in q:
+                return {"data": {"deployments": {"edges": [
+                    {"node": {"id": recent, "status": "SUCCESS"}},
+                    {"node": {"id": self.deployment, "status": "REMOVED"}}]}}}
+            if "deploymentLogs(" in q:
+                observed.append(payload["variables"]["id"])
+                return {"data": {"deploymentLogs": []}}
+            if "sandboxes(" in q:
+                return {"data": {"sandboxes": {"edges": [],
+                    "pageInfo": {"hasNextPage": False, "endCursor": None}}}}
+            self.fail("unexpected")
+        self.assertEqual(probe.run("test-nonsecret-viewer-token", self.project,
+                         self.environment, self.operator, self.deployment,
+                         transport=transport, access_only=True),
+                         "ACCESS_ONLY_LOGS_READABLE_NO_EXECUTION_ATTESTATION")
+        self.assertEqual(observed, [self.deployment])
+
+    def test_latest_provider_malformed_deployment_fails_closed(self):
+        def transport(payload):
+            if "externalWorkspaces" in payload["query"]:
+                return {"data": {"externalWorkspaces": [
+                    {"id": "workspace", "projects": [{"id": self.project}]}]}}
+            if "deployments(" in payload["query"]:
+                return {"data": {"deployments": {"edges": [{"node": {"id": "bogus", "status": "SUCCESS"}}]}}}
+            self.fail("should not inspect logs for invalid target")
+        with self.assertRaises(probe.ProbeFailure) as error:
+            probe.run("test-nonsecret-viewer-token", self.project,
+                      self.environment, self.operator, None,
+                      transport=transport, access_only=True)
+        self.assertEqual(error.exception.reason, "invalid_shape")
+
+
 if __name__ == "__main__":
     unittest.main()
