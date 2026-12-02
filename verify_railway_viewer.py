@@ -163,12 +163,20 @@ def run(token, project, environment, operator, deployment=None, *, transport=Non
                    ).get("externalWorkspaces")
     if (type(scopes) is not list or len(scopes) > 100):
         raise ProbeFailure("invalid_shape", "oauth_project_scope")
-    if not any(type(w) is dict and type(w.get("projects")) is list
-               and len(w["projects"]) <= 1000
-               and any(type(p) is dict and p.get("id") == project
-                       for p in w["projects"])
-               for w in scopes):
+    granted=[]
+    for workspace in scopes:
+        if type(workspace) is not dict or type(workspace.get("projects")) is not list or len(workspace["projects"])>1000:
+            raise ProbeFailure("invalid_shape", "oauth_project_scope")
+        for selected in workspace["projects"]:
+            if type(selected) is not dict or type(selected.get("id")) is not str or not UUID.fullmatch(selected["id"]):
+                raise ProbeFailure("invalid_shape", "oauth_project_scope")
+            granted.append(selected["id"])
+    if project not in granted:
         raise ProbeFailure("preview_project_not_granted", "oauth_project_scope")
+    # A token that exposes ANY other project is not the Owner's restricted
+    # Preview-only grant; never silently accept an expanded consent.
+    if granted != [project]:
+        raise ProbeFailure("oauth_project_scope_exceeds_preview", "oauth_project_scope")
     bindings = {"input": {
         "projectId": project, "environmentId": environment, "serviceId": operator}}
     deployments = query(token, "query ($input: DeploymentListInput!) { "
