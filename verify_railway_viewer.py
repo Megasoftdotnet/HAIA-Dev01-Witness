@@ -10,6 +10,7 @@ import os
 import re
 import ssl
 import sys
+import oauth_refresh_store
 
 API = "backboard.railway.com"
 UUID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\Z")
@@ -227,13 +228,26 @@ def run(token, project, environment, operator, deployment=None, *, transport=Non
     return "ACCESS_ONLY_LOGS_READABLE_NO_EXECUTION_ATTESTATION" if access_only else True
 
 
+def acquire_access_token(env=os.environ):
+    # Rotating OAuth tokens requires trusted PERSISTENT private storage.
+    # Never rotate on an ephemeral GitHub-hosted Actions runner: a rotated
+    # refresh token would be lost, potentially revoking Owner consent later.
+    store=env.get("HAIA_VIEWER_OAUTH_TOKEN_STORE")
+    if store:
+        if env.get("GITHUB_ACTIONS")=="true" or env.get("RUNNER_ENVIRONMENT"):
+            raise oauth_refresh_store.OAuthBlocked("PERSISTENT_BROKER_REQUIRED")
+        return oauth_refresh_store.access_token(store,
+            env.get("RAILWAY_OAUTH_CLIENT_ID",""),env.get("RAILWAY_OAUTH_CLIENT_SECRET",""))
+    return env.get("RAILWAY_READONLY_VIEWER_TOKEN","")
+
 def main():
     try:
         ensure(os.environ.get("GITHUB_REPOSITORY") == "Megasoftdotnet/HAIA-Dev01-Witness"
                and os.environ.get("GITHUB_REF") == "refs/heads/main"
                and os.environ.get("GITHUB_EVENT_NAME") in ("workflow_dispatch", "push"))
-        verify_oauth_identity(os.environ["RAILWAY_READONLY_VIEWER_TOKEN"])
-        result = run(os.environ["RAILWAY_READONLY_VIEWER_TOKEN"],
+        token=acquire_access_token()
+        verify_oauth_identity(token)
+        result = run(token,
             os.environ["PREVIEW_PROJECT_ID"], os.environ["PREVIEW_ENVIRONMENT_ID"],
             os.environ["PREVIEW_OPERATOR_ID"],
             None, access_only=True)
@@ -241,6 +255,9 @@ def main():
         # This never supplies the signed grant's pinned execution deployment.
         print("VIEWER_" + result + "__WITNESS_EXECUTION_STILL_UNVERIFIED")
         return 0
+    except oauth_refresh_store.OAuthBlocked:
+        print("VIEWER_READ_QUERIES_NOT_VERIFIED stage=oauth_refresh reason=persistent_broker_or_refresh_unavailable")
+        return 2
     except ProbeFailure as exc:
         # Fixed labels only; no provider-controlled content reaches the logs.
         print("VIEWER_READ_QUERIES_NOT_VERIFIED stage=" + exc.stage
