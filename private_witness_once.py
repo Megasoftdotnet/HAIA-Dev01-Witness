@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 import signal
 import stat
+import time
 
 import oauth_refresh_store
 import verify_railway_viewer
@@ -112,7 +113,7 @@ def claim_exact_once(grant_id):
 
 def execute(*, acquire=oauth_refresh_store.access_token,
             scope=verify_railway_viewer.run, identity=verify_railway_viewer.verify_oauth_identity,
-            processor=witness.process):
+            processor=witness.process, grant_verifier=witness.verify_grant):
     checked_root()
     client_id, client_secret = _utf8_file("oauth-client-id"), _utf8_file("oauth-client-secret")
     signer_seed, signer_public = _utf8_file("signer-seed-hex"), _utf8_file("signer-public-hex")
@@ -129,6 +130,13 @@ def execute(*, acquire=oauth_refresh_store.access_token,
     if (type(grant) is not dict or grant.get("project_id") != PROJECT
             or grant.get("environment_id") != ENVIRONMENT):
         raise WitnessBlocked("SIGNED_GRANT_SCOPE_INVALID")
+    # Authenticate the exact PUBLIC synthetic grant BEFORE irreversible
+    # consumed-grant journaling or any OAuth/network access.
+    try:
+        grant_verifier(grant, bytes.fromhex(grant_public), PROJECT,
+                       ENVIRONMENT, int(time.time()))
+    except (TypeError, ValueError):
+        raise WitnessBlocked("SIGNED_GRANT_INVALID") from None
     claim_exact_once(grant.get("grant_id"))
     token = acquire(str(ROOT / "viewer-token.json"), client_id, client_secret)
     # Scope check must be from the current rotated credential, NOT a saved label.
