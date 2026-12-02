@@ -5,7 +5,11 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+import time
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat, PublicFormat, NoEncryption
 import private_witness_once as broker
+import witness
 
 
 class PrivateWitnessBrokerTests(unittest.TestCase):
@@ -13,18 +17,35 @@ class PrivateWitnessBrokerTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(prefix="haia-private-witness-")
         self.root = Path(self.tmp.name)
         self.root.chmod(0o700)
+        signer = Ed25519PrivateKey.generate()
+        grant_key = Ed25519PrivateKey.generate()
+        seed = signer.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption()).hex()
+        signer_public = signer.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
+        grant_public = grant_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
+        now = int(time.time())
+        grant = {
+            "schema":"haia.dev01.deferred-budget-grant.v1",
+            "project_id":broker.PROJECT, "environment_id":broker.ENVIRONMENT,
+            "grant_id":"f"*32, "budget_id":"a"*32,
+            "owner_sha256":"b"*64,
+            "source_sha256":witness.SOURCE, "candidate_sha256":witness.CANDIDATE,
+            "isolation_report_sha256":"d"*64,
+            "isolation_checks_passed":22, "isolation_checks_total":22,
+            "total_budget_cents":25, "max_budget_cents":25,
+            "max_seconds":300, "issued_at":now-10, "expires_at":now+180
+        }
+        grant["signature"] = grant_key.sign(
+            b"HAIA-DEV01-DEFERRED-BUDGET-GRANT-V1\x00"
+            + witness.canonical(grant)
+        ).hex()
         self.files = {
-            "oauth-client-id": "viewer-client-123456",
-            "oauth-client-secret": "not-a-real-client-secret-12345",
-            "signer-seed-hex": "a"*64,
-            "signer-public-hex": "b"*64,
-            "grant-public-hex": "c"*64,
-            "approved-deployment-id": "8637213d-219c-49be-8ad8-2b284cff3c7f",
-            "approved-grant.json": json.dumps({
-                "project_id":broker.PROJECT,
-                "environment_id":broker.ENVIRONMENT,
-                "grant_id":"f"*32,
-            }),
+            "oauth-client-id":"viewer-client-123456",
+            "oauth-client-secret":"not-a-real-client-secret-12345",
+            "signer-seed-hex":seed,
+            "signer-public-hex":signer_public,
+            "grant-public-hex":grant_public,
+            "approved-deployment-id":"8637213d-219c-49be-8ad8-2b284cff3c7f",
+            "approved-grant.json":json.dumps(grant)
         }
         for key,value in self.files.items():
             file=self.root/key
@@ -64,6 +85,16 @@ class PrivateWitnessBrokerTests(unittest.TestCase):
         self.assertEqual(self.calls,["refresh","identity","scope","verified_process"])
         self.assertTrue(result["signed_result_delivered"])
         self.assertFalse(result["release_allowed"])
+    def test_tampered_signed_grant_does_not_consume_or_touch_oauth(self):
+        p=self.root/"approved-grant.json"
+        row=json.loads(p.read_text())
+        row["owner_sha256"]="0"*64
+        p.write_text(json.dumps(row));p.chmod(0o600)
+        with self.assertRaisesRegex(broker.WitnessBlocked,"SIGNED_GRANT_INVALID"):
+            self.call()
+        self.assertEqual(self.calls,[])
+        self.assertFalse((self.root/("consumed-grant-"+"f"*32)).exists())
+
     def test_grant_replay_is_denied_before_rotating_oauth_or_resigning(self):
         self.assertTrue(self.call()["signed_result_delivered"])
         self.calls.clear()
