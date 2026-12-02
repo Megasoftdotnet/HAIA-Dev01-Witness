@@ -141,14 +141,18 @@ def query(token, source, variables, *, transport=None, stage="query"):
     return result["data"]
 
 
-def run(token, project, environment, operator, deployment, *, transport=None, access_only=False):
+def run(token, project, environment, operator, deployment=None, *, transport=None, access_only=False):
     """Read-only access diagnostic; access_only never attests execution.
 
     Strict mode preserves the existing refusal when deployment logs are denied.
+    With no pinned deployment, choose the newest SUCCESS/SLEEPING deployment
+    from the already project/environment/operator-filtered provider response.
+    This is access diagnostics ONLY, not evidence of synthetic execution.
     """
     ensure(type(token) is str and 24 <= len(token) <= 4096
            and all(type(v) is str and UUID.fullmatch(v)
-                   for v in (project, environment, operator, deployment)))
+                   for v in (project, environment, operator))
+           and (deployment is None or (type(deployment) is str and UUID.fullmatch(deployment))))
     # Railway documents externalWorkspaces for the exact projects included
     # in an OAuth project:viewer consent. This is strictly read-only.
     # A credential that cannot enumerate the intended grant cannot attest it.
@@ -172,9 +176,25 @@ def run(token, project, environment, operator, deployment, *, transport=None, ac
     if (type(deployments) is not dict or
             type(deployments.get("edges")) is not list):
         raise ProbeFailure("invalid_shape", "deployments")
-    if not any(item.get("node", {}).get("id") == deployment
-               for item in deployments["edges"]):
-        raise ProbeFailure("target_not_found", "deployments")
+    # Deployment IDs rotate with each Preview push; a stale hardcoded UUID is
+    # not a reason to reauthorize the Owner. A pinned ID remains mandatory in
+    # the *separate* independently signed runtime witness workflow.
+    selected = None
+    if len(deployments["edges"]) > 50:
+        raise ProbeFailure("invalid_shape", "deployments")
+    for item in deployments["edges"]:
+        node = item.get("node") if type(item) is dict else None
+        if type(node) is not dict or type(node.get("id")) is not str or not UUID.fullmatch(node["id"]):
+            raise ProbeFailure("invalid_shape", "deployments")
+        if type(node.get("status")) is not str:
+            raise ProbeFailure("invalid_shape", "deployments")
+        if deployment is None and selected is None and node["status"] in ("SUCCESS", "SLEEPING"):
+            selected = node["id"]
+        elif deployment is not None and node["id"] == deployment:
+            selected = deployment
+    if selected is None:
+        raise ProbeFailure("no_pinned_or_healthy_deployment", "deployments")
+    deployment = selected
     # OAuth project:viewer can reject deploymentLogs. Keep the denial explicit,
     # but continue independent read-only sandbox verification before failing.
     logs_denied = False
@@ -216,8 +236,9 @@ def main():
         result = run(os.environ["RAILWAY_READONLY_VIEWER_TOKEN"],
             os.environ["PREVIEW_PROJECT_ID"], os.environ["PREVIEW_ENVIRONMENT_ID"],
             os.environ["PREVIEW_OPERATOR_ID"],
-            "4609cf38-f190-4a91-b9ba-b035511c7acd", access_only=True)
-        # Success means scoped access check ONLY; no signature or delivery assertion.
+            None, access_only=True)
+        # Diagnostic only: newest Preview deployment may differ after a deploy.
+        # This never supplies the signed grant's pinned execution deployment.
         print("VIEWER_" + result + "__WITNESS_EXECUTION_STILL_UNVERIFIED")
         return 0
     except ProbeFailure as exc:
