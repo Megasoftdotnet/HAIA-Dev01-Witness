@@ -153,7 +153,7 @@ def main():
         if not any(EXACT_IMAGE_DIGEST in x for x in info.get("RepoDigests",[])):
             raise RuntimeError("CONTAINER_DIGEST_NOT_VERIFIED")
         tmp=tempfile.TemporaryDirectory(prefix="haia-public-")
-        root=Path(tmp.name); root.chmod(0o700)
+        root=Path(tmp.name); root.chmod(0o755) # pinned PUBLIC fixture; uid 65534 may traverse read-only mount
         before,after=reviewed_fixture()
         if sha(before)!=SOURCE or sha(after)!=CANDIDATE: raise RuntimeError("PINNED_ZIP_HASH_INVALID")
         # Preflight executes only fixed, reviewed detector, never the project.
@@ -189,7 +189,7 @@ def main():
             ("after",after,0,3,names[2]),
             ("recheck",after,0,3,names[3])
         ]:
-            folder=root/label; folder.mkdir(mode=0o700)
+            folder=root/label; folder.mkdir(mode=0o755)
             safe_extract(raw,folder)
             make_container(name,["python3","-I","-B","-c",RUN_TESTS],folder)
             ret,out=run_container(name)
