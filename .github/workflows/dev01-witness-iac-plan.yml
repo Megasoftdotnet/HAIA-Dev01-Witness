@@ -30,6 +30,8 @@ jobs:
           REPO: ${{ github.repository }}
           REF: ${{ github.ref }}
           ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          ATTEMPT: ${{ github.run_attempt }}
           REQUESTED_SHA: ${{ inputs.reviewed_commit }}
         run: |
           set -euo pipefail
@@ -37,6 +39,8 @@ jobs:
           test "$REPO" = "Megasoftdotnet/HAIA-Dev01-Witness" || { echo "::error::DENIED_REPOSITORY"; exit 3; }
           test "$REF" = "refs/heads/main" || { echo "::error::DENIED_UNTRUSTED_BRANCH"; exit 3; }
           test "$ACTOR" = "Megasoftdotnet" || { echo "::error::DENIED_UNTRUSTED_ACTOR"; exit 3; }
+          test "$TRIGGERING_ACTOR" = "$ACTOR" || { echo "::error::DENIED_RERUN_ACTOR"; exit 3; }
+          test "$ATTEMPT" = "1" || { echo "::error::DENIED_RERUN_ATTEMPT"; exit 3; }
           test "$REQUESTED_SHA" = "a9aaa11001e576894d69d562e99917c4e175245f" || { echo "::error::DENIED_UNREVIEWED_COMMIT"; exit 3; }
           echo "allowed=true" >> "$GITHUB_OUTPUT"
   plan-only:
@@ -57,6 +61,8 @@ jobs:
           REPO: ${{ github.repository }}
           REF: ${{ github.ref }}
           ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          ATTEMPT: ${{ github.run_attempt }}
           REQUESTED_SHA: ${{ inputs.reviewed_commit }}
         run: |
           set -euo pipefail
@@ -64,6 +70,8 @@ jobs:
           test "$REPO" = "Megasoftdotnet/HAIA-Dev01-Witness" || exit 3
           test "$REF" = "refs/heads/main" || exit 3
           test "$ACTOR" = "Megasoftdotnet" || exit 3
+          test "$TRIGGERING_ACTOR" = "$ACTOR" || exit 3
+          test "$ATTEMPT" = "1" || exit 3
           test "$REQUESTED_SHA" = "a9aaa11001e576894d69d562e99917c4e175245f" || exit 3
       - name: Checkout ONLY reviewed immutable IaC commit
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
