@@ -4,12 +4,8 @@ name: Verify Railway Viewer scoped access (no execution attestation)
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'verify_railway_viewer.py'
-      - 'test_railway_viewer_probe.py'
-      - '.github/workflows/viewer-probe.yml'
+  # Manual only: the previous ephemeral OAuth access token has expired.
+  # Do not repeat automatic failures or rotate refresh secrets on a transient runner.
 
 permissions:
   contents: read
