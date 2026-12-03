@@ -236,6 +236,56 @@ def run(token, project, environment, operator, deployment=None, *, transport=Non
     return "ACCESS_ONLY_LOGS_READABLE_NO_EXECUTION_ATTESTATION" if access_only else True
 
 
+def verify_pinned_preview_deployment(token, project, environment, operator,
+                                     deployment, *, transport=None):
+    """Independent OAuth Viewer metadata proof, no deploymentLogs query.
+
+    Exactly the selected Preview project. Confirms *deployment existence*
+    from Railway's own API, not its command logs, guest or 22 isolation checks.
+    A denial of this metadata also fails closed. Intended for a protected
+    Witness host, not CI with a synthetic Viewer credential.
+    """
+    ensure(type(token) is str and 24<=len(token)<=4096
+           and all(type(v) is str and UUID.fullmatch(v)
+                   for v in (project,environment,operator,deployment)))
+    scopes=query(token,
+       "query ViewerSelectedProjects { externalWorkspaces { id projects { id } } }",
+       {},transport=transport,stage="oauth_project_scope").get("externalWorkspaces")
+    if type(scopes) is not list or len(scopes)>100:
+        raise ProbeFailure("invalid_shape","oauth_project_scope")
+    projects=[]
+    for workspace in scopes:
+        if type(workspace) is not dict or type(workspace.get("projects")) is not list:
+            raise ProbeFailure("invalid_shape","oauth_project_scope")
+        if len(workspace["projects"])>1000:
+            raise ProbeFailure("invalid_shape","oauth_project_scope")
+        for item in workspace["projects"]:
+            if type(item) is not dict or type(item.get("id")) is not str:
+                raise ProbeFailure("invalid_shape","oauth_project_scope")
+            projects.append(item["id"])
+    if projects!=[project]:
+        raise ProbeFailure("oauth_project_scope_mismatch","oauth_project_scope")
+    data=query(token,"query ($input: DeploymentListInput!) { "
+        "deployments(input:$input,first:50) { edges { node { id status } } } }",
+        {"input":{"projectId":project,"environmentId":environment,
+                  "serviceId":operator}},
+        transport=transport,stage="preview_deployment_metadata").get("deployments")
+    if (type(data) is not dict or type(data.get("edges")) is not list
+        or len(data["edges"])>50):
+        raise ProbeFailure("invalid_shape","preview_deployment_metadata")
+    matches=[]
+    for entry in data["edges"]:
+        row=entry.get("node") if type(entry) is dict else None
+        if type(row) is not dict or type(row.get("id")) is not str:
+            raise ProbeFailure("invalid_shape","preview_deployment_metadata")
+        if row["id"]==deployment and row.get("status") in ("SUCCESS","SLEEPING"):
+            matches.append(row)
+    if len(matches)!=1:
+        raise ProbeFailure("preview_deployment_not_pinned",
+                           "preview_deployment_metadata")
+    return "PREVIEW_DEPLOYMENT_METADATA_ONLY_NO_EXECUTION_ATTESTATION"
+
+
 def acquire_access_token(env=os.environ):
     # Rotating OAuth tokens requires trusted PERSISTENT private storage.
     # Never rotate on an ephemeral GitHub-hosted Actions runner: a rotated
