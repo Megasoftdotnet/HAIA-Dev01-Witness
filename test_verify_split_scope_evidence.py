@@ -116,5 +116,39 @@ class SplitEvidenceTests(unittest.TestCase):
             with self.assertRaisesRegex(split.SplitEvidenceDenied,"SIGNED_STAGING_CLEANUP_INVALID"):
                 self.verify(p,ledger_root=root)
 
+
+    def test_viewer_metadata_plus_signed_staging_proof_without_deployment_logs(self):
+        calls=[]
+        def reader(request):
+            query=request["query"]
+            calls.append(query)
+            self.assertNotIn("deploymentLogs",query)
+            if "externalWorkspaces" in query:
+                return {"data":{"externalWorkspaces":[
+                    {"id":"w","projects":[{"id":split.PREVIEW_PROJECT}]}]}}
+            if "deployments(" in query:
+                return {"data":{"deployments":{"edges":[{"node":{
+                    "id":self.bridge["previewDeploymentId"],"status":"SUCCESS"}}]}}}
+            self.fail("unapproved API query")
+        params=dict(
+            token="synthetic-readonly-viewer-token-1234",
+            operator_id="d031860b-3210-400b-bafa-4e985151d091",
+            binding_public=self.binding_pub,supervisor_public=self.supervisor_pub,
+            expected=self.expected,viewer_transport=reader,
+            identity_check=lambda _:True)
+        result=split.verify_join_with_preview_metadata(*self.payloads(),**params)
+        self.assertTrue(result["previewDeploymentMetadataVerified"])
+        self.assertFalse(result["previewExecutionVerified"])
+        self.assertFalse(result["releaseAllowed"])
+        self.assertEqual(len(calls),2)
+        with tempfile.TemporaryDirectory(prefix="haia-no-logs-") as temp:
+            root=Path(temp);root.chmod(0o700)
+            def forbidden(_):
+                return {"errors":[{"message":"Forbidden","extensions":{"code":"FORBIDDEN"}}]}
+            with self.assertRaises(split.SplitEvidenceDenied):
+                split.verify_join_with_preview_metadata(*self.payloads(),
+                    **{**params,"viewer_transport":forbidden,"ledger_root":root})
+            self.assertEqual(list(root.iterdir()),[])
+
 if __name__=="__main__":
     unittest.main()
