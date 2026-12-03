@@ -6,6 +6,14 @@ name: HAIA Dev01 Private Witness Railway IaC PLAN (manual + protected)
 on:
   workflow_dispatch:
     inputs:
+      target:
+        description: "Choose a reviewed plan, never apply"
+        required: true
+        type: choice
+        default: witness
+        options:
+          - witness
+          - supervisor
       reviewed_commit:
         description: "Type the reviewed immutable IaC source commit SHA"
         required: true
@@ -21,6 +29,7 @@ jobs:
     timeout-minutes: 1
     outputs:
       allowed: ${{ steps.guard.outputs.allowed }}
+      target: ${{ steps.guard.outputs.target }}
     steps:
       - id: guard
         name: Reject untrusted event, repository, ref, actor or commit
@@ -33,6 +42,7 @@ jobs:
           TRIGGERING_ACTOR: ${{ github.triggering_actor }}
           ATTEMPT: ${{ github.run_attempt }}
           REQUESTED_SHA: ${{ inputs.reviewed_commit }}
+          TARGET: ${{ inputs.target }}
         run: |
           set -euo pipefail
           test "$EVENT" = "workflow_dispatch" || { echo "::error::DENIED_NOT_MANUAL"; exit 3; }
@@ -41,12 +51,16 @@ jobs:
           test "$ACTOR" = "Megasoftdotnet" || { echo "::error::DENIED_UNTRUSTED_ACTOR"; exit 3; }
           test "$TRIGGERING_ACTOR" = "$ACTOR" || { echo "::error::DENIED_RERUN_ACTOR"; exit 3; }
           test "$ATTEMPT" = "1" || { echo "::error::DENIED_RERUN_ATTEMPT"; exit 3; }
-          test "$REQUESTED_SHA" = "a9aaa11001e576894d69d562e99917c4e175245f" || { echo "::error::DENIED_UNREVIEWED_COMMIT"; exit 3; }
+          case "$TARGET:$REQUESTED_SHA" in
+            "witness:a9aaa11001e576894d69d562e99917c4e175245f"|"supervisor:c16db6d6022a2365f8d8c84bd91777a3e8d5faa7") ;;
+            *) echo "::error::DENIED_UNREVIEWED_TARGET_OR_COMMIT"; exit 3 ;;
+          esac
+          echo "target=$TARGET" >> "$GITHUB_OUTPUT"
           echo "allowed=true" >> "$GITHUB_OUTPUT"
   plan-only:
     name: Protected Environment Approval + READ-ONLY Railway PLAN
     needs: permission-gate
-    if: ${{ needs.permission-gate.outputs.allowed == 'true' }}
+    if: ${{ needs.permission-gate.outputs.allowed == 'true' && needs.permission-gate.outputs.target == 'witness' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # Must be configured in GitHub: REQUIRED HUMAN REVIEWER and deployment
@@ -64,6 +78,7 @@ jobs:
           TRIGGERING_ACTOR: ${{ github.triggering_actor }}
           ATTEMPT: ${{ github.run_attempt }}
           REQUESTED_SHA: ${{ inputs.reviewed_commit }}
+          TARGET: ${{ inputs.target }}
         run: |
           set -euo pipefail
           test "$EVENT" = "workflow_dispatch" || exit 3
@@ -72,6 +87,7 @@ jobs:
           test "$ACTOR" = "Megasoftdotnet" || exit 3
           test "$TRIGGERING_ACTOR" = "$ACTOR" || exit 3
           test "$ATTEMPT" = "1" || exit 3
+          test "$TARGET" = "witness" || exit 3
           test "$REQUESTED_SHA" = "a9aaa11001e576894d69d562e99917c4e175245f" || exit 3
       - name: Checkout ONLY reviewed immutable IaC commit
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -136,6 +152,105 @@ jobs:
               sys.exit("DENIED_DESTRUCTIVE_PLAN")
           c=p.get("changeSet",{}).get("changes",[])
           if not isinstance(c,list):
+              sys.exit("DENIED_INVALID_PLAN")
+          print(f"RAILWAY_PLAN_ONLY_VALIDATED changes={len(c)} destructive=false")
+          PY
+          # NEVER railway config apply, never deploy, never start a Sandbox.
+  supervisor-plan-only:
+    name: Independently Approved Supervisor Staging IaC PLAN ONLY
+    needs: permission-gate
+    if: ${{ needs.permission-gate.outputs.allowed == 'true' && needs.permission-gate.outputs.target == 'supervisor' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # Must be configured in GitHub: REQUIRED HUMAN REVIEWER and deployment
+    # branch restriction ONLY main, with self-review prevented if possible.
+    environment:
+      name: haia-dev01-witness-plan-review
+    steps:
+      - name: Recheck protected GitHub context BEFORE retrieving a secret
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          ATTEMPT: ${{ github.run_attempt }}
+          REQUESTED_SHA: ${{ inputs.reviewed_commit }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          set -euo pipefail
+          test "$EVENT" = "workflow_dispatch" || exit 3
+          test "$REPO" = "Megasoftdotnet/HAIA-Dev01-Witness" || exit 3
+          test "$REF" = "refs/heads/main" || exit 3
+          test "$ACTOR" = "Megasoftdotnet" || exit 3
+          test "$TRIGGERING_ACTOR" = "$ACTOR" || exit 3
+          test "$ATTEMPT" = "1" || exit 3
+          test "$TARGET" = "supervisor" || exit 3
+          test "$REQUESTED_SHA" = "c16db6d6022a2365f8d8c84bd91777a3e8d5faa7" || exit 3
+      - name: Checkout ONLY reviewed immutable IaC commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: c16db6d6022a2365f8d8c84bd91777a3e8d5faa7
+          persist-credentials: false
+          sparse-checkout: .railway
+          fetch-depth: 1
+      - name: Verify approved commit and immutable IaC blob; no repository scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "c16db6d6022a2365f8d8c84bd91777a3e8d5faa7" || exit 3
+          test "$(git hash-object .railway/supervisor-plan.ts)" = "bc7c82e185cb7783a06bd541f8988f4a556af898" || exit 3
+          test -z "$(git status --porcelain --untracked-files=no)" || exit 3
+      - name: Setup pinned Node runtime
+        uses: actions/setup-node@a26af69be951a213d495a4c3e4e4022e16d87065 # v4.4.0
+        with:
+          node-version: '24'
+      - name: Install Railway CLI release with verified SHA256 (no workflow action)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/railway-bin" "$RUNNER_TEMP/railway-dist"
+          curl -fsSL --retry 2 --max-time 50 'https://github.com/railwayapp/cli/releases/download/v5.77.0/railway-v5.77.0-x86_64-unknown-linux-gnu.tar.gz' -o "$RUNNER_TEMP/railway-cli.tar.gz"
+          echo '65f3027a4be59ebefd282aeaf406369df5222b37f71cb9bfaed4bc82ef0b0808  '"$RUNNER_TEMP/railway-cli.tar.gz" | sha256sum --check --status
+          tar -xzf "$RUNNER_TEMP/railway-cli.tar.gz" -C "$RUNNER_TEMP/railway-dist"
+          CLI="$(find "$RUNNER_TEMP/railway-dist" -maxdepth 4 -type f -name railway -print -quit)"
+          test -n "$CLI"
+          install -m 0700 "$CLI" "$RUNNER_TEMP/railway-bin/railway"
+          "$RUNNER_TEMP/railway-bin/railway" --version
+      - name: Install pinned IaC SDK in a CLEAN directory (no install scripts)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/haia-railway-plan/.railway"
+          install -m 0600 .railway/supervisor-plan.ts "$RUNNER_TEMP/haia-railway-plan/.railway/railway.ts"
+          cd "$RUNNER_TEMP/haia-railway-plan"
+          printf '{"private":true,"type":"module","dependencies":{"railway":"3.17.0"}}\n' > package.json
+          npm install --ignore-scripts --no-audit --no-fund --package-lock=false --omit=dev
+      - name: FAIL CLOSED without protected Environment secret, then PLAN ONLY
+        shell: bash
+        env:
+          RAILWAY_TOKEN: ${{ secrets.HAIA_DEV01_SUPERVISOR_STAGING_TOKEN }}
+        run: |
+          set -euo pipefail
+          set +x
+          if [ "${#RAILWAY_TOKEN}" -lt 24 ]; then
+            echo "::error::DENIED_ENVIRONMENT_SECRET_NOT_CONFIGURED"
+            exit 4
+          fi
+          cd "$RUNNER_TEMP/haia-railway-plan"
+          "$RUNNER_TEMP/railway-bin/railway" config plan --environment staging --out "$RUNNER_TEMP/haia-plan.json"
+          test -s "$RUNNER_TEMP/haia-plan.json" || exit 5
+          python3 - <<'PY'
+          import json,os,sys
+          with open(os.path.join(os.environ["RUNNER_TEMP"],"haia-plan.json"), encoding="utf-8") as f:
+              p=json.load(f)
+          if p.get("environmentId") != "d87c9cf0-6ae2-4176-909f-c7cf95c09c64":
+              sys.exit("DENIED_RAILWAY_ENVIRONMENT_MISMATCH")
+          if p.get("destructive") is not False:
+              sys.exit("DENIED_DESTRUCTIVE_PLAN")
+          c=p.get("changeSet",{}).get("changes",[])
+          if not isinstance(c,list) or len(c)!=2:
               sys.exit("DENIED_INVALID_PLAN")
           print(f"RAILWAY_PLAN_ONLY_VALIDATED changes={len(c)} destructive=false")
           PY
