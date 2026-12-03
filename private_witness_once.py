@@ -37,7 +37,10 @@ def protected_bytes(path, *, maximum=8192):
     if not isinstance(path, Path) or path.parent != ROOT or path.name not in {
         "oauth-client-id", "oauth-client-secret", "signer-seed-hex",
         "signer-public-hex", "grant-public-hex", "approved-grant.json",
-        "approved-deployment-id"
+        "approved-deployment-id",
+        "binding-public-hex", "supervisor-evidence-public-hex",
+        "approved-cross-scope-binding.json", "approved-staging-session.json",
+        "approved-staging-cleanup.json", "approved-expected-evidence.json"
     }:
         raise WitnessBlocked("WITNESS_CONFIG_PATH_REJECTED")
     try:
