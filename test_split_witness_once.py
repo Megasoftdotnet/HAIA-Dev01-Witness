@@ -48,25 +48,25 @@ class SplitWitnessBrokerTests(unittest.TestCase):
                 "node":{"id":self.auth.bridge["previewDeploymentId"],
                         "status":"SUCCESS"}}]}}}
         raise AssertionError("unexpected query")
-    def run(self):
+    def execute_broker(self):
         return splitrun.execute(acquire=self.acquire,identity=self.identity,
                                 transport=self.transport)
     def test_full_broker_consumes_once_only_after_metadata_and_all_signatures(self):
-        r=self.run()
+        r=self.execute_broker()
         self.assertEqual(self.calls,["refresh","identity","scope","deployment"])
         self.assertTrue(r["independentStagingCleanupVerified"])
         self.assertFalse(r["verifiedRuntimeIsolation"])
         self.assertFalse(r["releaseAllowed"])
         markers=list(self.root.glob("supervisor-cleanup-used-*"))
         self.assertEqual(len(markers),1)
-        with self.assertRaises(Exception):self.run()
+        with self.assertRaises(Exception):self.execute_broker()
         self.assertEqual(self.calls,["refresh","identity","scope","deployment",
                                      "refresh","identity","scope","deployment"])
     def test_invalid_signature_refused_before_oauth_or_ledger(self):
         p=self.root/"approved-staging-session.json"
         row=json.loads(p.read_text());row["exitCode"]=17
         p.write_text(json.dumps(row,sort_keys=True,separators=(",",":")));p.chmod(0o600)
-        with self.assertRaises(splitrun.SplitWitnessBlocked):self.run()
+        with self.assertRaises(splitrun.SplitWitnessBlocked):self.execute_broker()
         self.assertEqual(self.calls,[])
         self.assertEqual(list(self.root.glob("supervisor-cleanup-used-*")),[])
     def test_forbidden_viewer_scope_refuses_without_consuming_ledger(self):
@@ -79,7 +79,7 @@ class SplitWitnessBrokerTests(unittest.TestCase):
         self.assertEqual(list(self.root.glob("supervisor-cleanup-used-*")),[])
     def test_unprotected_root_never_rotates_tokens(self):
         self.root.chmod(0o755)
-        with self.assertRaises(Exception):self.run()
+        with self.assertRaises(Exception):self.execute_broker()
         self.assertEqual(self.calls,[])
 
 if __name__=="__main__":
