@@ -10,6 +10,10 @@ never from the untrusted receipt or a Worker-provided parameter.
 from __future__ import annotations
 import json
 import re
+import hashlib
+import os
+import stat
+from pathlib import Path
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
@@ -105,3 +109,42 @@ def verify(raw, public_key_hex, expected):
         "isolationChecks22Verified": False,
         "releaseAllowed": False,
     }
+
+
+def verify_and_claim_once(raw, public_key_hex, expected, protected_root):
+    """Durably consume one verified cleanup receipt under an independent UID.
+
+    The parent directory is a preprovisioned persistent protected mount owned by
+    this Witness. Never run this on ephemeral CI or an untrusted Worker mount.
+    """
+    verified = verify(raw, public_key_hex, expected)
+    if not isinstance(protected_root, Path) or not protected_root.is_absolute():
+        raise CleanupReceiptRejected("DURABLE_WITNESS_ROOT_REQUIRED")
+    try:
+        mode = os.lstat(protected_root)
+        if (not stat.S_ISDIR(mode.st_mode) or mode.st_uid != os.geteuid()
+            or mode.st_mode & 0o077):
+            raise CleanupReceiptRejected("WITNESS_RECEIPT_LEDGER_UNSAFE")
+    except OSError:
+        raise CleanupReceiptRejected("WITNESS_RECEIPT_LEDGER_UNAVAILABLE") from None
+    name = "supervisor-cleanup-used-" + expected["approvalId"] + "-" + expected["sandboxId"]
+    path = protected_root / name
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL |
+                     os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    except FileExistsError:
+        raise CleanupReceiptRejected("SUPERVISOR_CLEANUP_RECEIPT_REPLAY") from None
+    except OSError:
+        raise CleanupReceiptRejected("WITNESS_RECEIPT_LEDGER_UNAVAILABLE") from None
+    try:
+        with os.fdopen(fd, "wb") as out:
+            out.write(hashlib.sha256(raw.encode("utf-8")).hexdigest().encode("ascii") + b"\n")
+            out.flush()
+            os.fsync(out.fileno())
+        handle = os.open(protected_root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try: os.fsync(handle)
+        finally: os.close(handle)
+    except OSError:
+        # Do not remove a possibly consumed marker following an uncertain error.
+        raise CleanupReceiptRejected("WITNESS_RECEIPT_LEDGER_UNAVAILABLE") from None
+    return verified
