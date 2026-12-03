@@ -77,3 +77,40 @@ sign an explicit common identity contract before activating either side.
 **Until actual runtime logs or independently authenticated execution evidence,
 correct cross-project binding, real VM checks, and provider deletion evidence
 are proven, do not sign a successful ZIP outcome or set `releaseAllowed=true`.**
+
+## 2026-12-03 — signed Preview/Staging binding and no-log verifier (NOT DEPLOYED)
+
+- Preview job IDs are **24 hex**; Supervisor lease job IDs are **32 hex**. The
+  independent Ed25519 `cross_scope_binding.mjs` records *both complete IDs*,
+  exact attempt, approval, Owner, source/candidate and fixture digests,
+  pinned Preview deployment ID, and staging lease deadline. No truncation,
+  padding or guessed equivalence is accepted.
+- Before the Operator can persist approval or load Sandbox SDK,
+  `gateway_approved_runner.mjs` verifies the signed mapping, a *different*
+  Ed25519-signed cleanup lease, and a separately signed `ARMED` receipt
+  generated only after the Supervisor durable ledger was fsynced.
+- The independent Staging Supervisor observes an existing named
+  `dev01-<full-32-hex-attempt>` provider Sandbox exec session via
+  `Sandbox.connect().sessions()` and `exec({sessionName})` **reattach**.
+  It verifies a separately signed approved command digest, then signs a
+  bounded output-hash observation. On failure/timeout, no session proof
+  appears; cleanup still proceeds. It does NOT start new commands.
+- The public `verify_split_scope_evidence.py` verifies the independent
+  mapping, Staging session observation and independently signed deletion,
+  exact sandbox ID, chronological ordering and an fsynced one-use receipt.
+  `verify_railway_viewer.verify_pinned_preview_deployment` uses the existing
+  Viewer OAuth scope to check **only Preview's pinned deployment metadata**.
+  It never calls `deploymentLogs`. `split_witness_once.py` joins these on
+  a separate protected non-root host, with no release or signing of success.
+- **Crucial limitations:** GitHub tests sign synthetic records and verify
+  cryptographic contracts, not a live provider receipt. Sandbox session output
+  is guest-produced data observed through the provider; it does **not** by
+  itself prove all 22 host-level isolation properties or attest Preview job
+  execution. `previewExecutionVerified=false`, `isolationChecks22Verified=false`,
+  `releaseAllowed=false` remain mandatory. The original log-dependent
+  `private_witness_once.py` stays fail-closed with Viewer FORBIDDEN.
+- Current **deployment and storage are unprovisioned**. Never place signed
+  records, Ed25519 private seeds, rotated OAuth credentials or public customer
+  ZIP files in this public repo or chat. Only independent public keys go into
+  an approved protected trust store. This verifier is verification-only, not
+  permission to run a Sandbox or merge/deploy.
