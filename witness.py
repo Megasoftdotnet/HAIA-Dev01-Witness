@@ -224,41 +224,17 @@ class RailwayViewer:
         return matches[0]
 
     def cleanup(self, sandbox):
-        require(bool(UUID.fullmatch(sandbox)), "SANDBOX_ID_INVALID")
-        states, cursor, cursors = {}, None, set()
-        for _ in range(20):
-            page = self.query(
-                "query($e:String!,$after:String) { sandboxes(environmentId:$e,first:50,after:$after) { edges { node { id status environmentId } } pageInfo { hasNextPage endCursor } } }",
-                {"e": self.environment, "after": cursor})["sandboxes"]
-            entries = page["edges"]
-            require(type(entries) is list and len(entries) <= 50, "SANDBOX_INVENTORY_INVALID")
-            for entry in entries:
-                row = entry["node"]
-                require(row["environmentId"] == self.environment
-                        and UUID.fullmatch(row["id"]) and row["id"] not in states
-                        and row["status"] in ("CREATING", "RUNNING", "DESTROYING", "DESTROYED", "FAILED"),
-                        "SANDBOX_INVENTORY_INVALID")
-                states[row["id"]] = row["status"]
-            more = page["pageInfo"]["hasNextPage"]
-            require(type(more) is bool, "SANDBOX_INVENTORY_INVALID")
-            if not more:
-                break
-            cursor = page["pageInfo"]["endCursor"]
-            require(bool(entries) and type(cursor) is str and 0 < len(cursor) <= 4096
-                    and cursor not in cursors, "SANDBOX_PAGINATION_INVALID")
-            cursors.add(cursor)
-        else:
-            raise ValueError("SANDBOX_INVENTORY_INCOMPLETE")
-        row = self.query(
-            "query($e:String!,$id:String!) { sandbox(environmentId:$e,id:$id) { id status environmentId } }",
-            {"e": self.environment, "id": sandbox})["sandbox"]
-        require(row is None or (row["id"] == sandbox
-                and row["environmentId"] == self.environment and row["status"] == "DESTROYED"),
-                "SANDBOX_CLEANUP_UNCONFIRMED")
-        require(states.get(sandbox) in (None, "DESTROYED"), "SANDBOX_CLEANUP_UNCONFIRMED")
-        return {"sandboxId": sandbox, "inventoryComplete": True, "absenceVerified": True,
-                "listStatus": states.get(sandbox),
-                "detailStatus": None if row is None else row["status"]}
+        """Do NOT mistake Preview inventory for the Staging Sandbox deletion.
+
+        Operator runtime logs belong to PREVIEW, but Sandbox create/list/
+        connect/destroy belong to the separate supervised STAGING scope.
+        A Preview OAuth reader cannot attest deletion in Staging. Accept
+        cleanup ONLY via the separately signed and replay-protected Supervisor
+        receipt verifier (verify_supervisor_cleanup.py), once an authenticated
+        Preview↔Staging binding has been fully integrated and reviewed.
+        There is no permissive fallback on a 403 or empty Preview inventory.
+        """
+        raise ValueError("STAGING_SUPERVISOR_SIGNED_CLEANUP_REQUIRED")
 
 
 def verify_runtime(stamp, event, cleanup, grant, deployment, now):
