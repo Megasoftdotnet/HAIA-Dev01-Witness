@@ -1,6 +1,8 @@
 """Offline cryptographic verifier tests; no real Railway evidence is asserted."""
 import json
 import unittest
+import tempfile
+from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 import verify_supervisor_cleanup as proof
@@ -56,6 +58,23 @@ class SupervisorEvidenceTests(unittest.TestCase):
         ]:
             with self.subTest(bad=bad),self.assertRaises(proof.CleanupReceiptRejected):
                 proof.verify(self.signed({**self.row,**bad}), self.public, self.expected)
+    def test_persistent_claim_is_one_use_and_signature_precedes_journaling(self):
+        with tempfile.TemporaryDirectory(prefix="haia-cleanup-ledger-") as tmp:
+            root=Path(tmp);root.chmod(0o700)
+            bad=json.loads(self.signed());bad["ownerSha256"]="0"*64
+            with self.assertRaises(proof.CleanupReceiptRejected):
+                proof.verify_and_claim_once(json.dumps(bad),self.public,self.expected,root)
+            self.assertEqual(list(root.iterdir()),[])
+            out=proof.verify_and_claim_once(self.signed(),self.public,self.expected,root)
+            self.assertTrue(out["cleanupVerified"])
+            markers=list(root.iterdir())
+            self.assertEqual(len(markers),1)
+            self.assertEqual(markers[0].stat().st_mode & 0o077,0)
+            with self.assertRaisesRegex(proof.CleanupReceiptRejected,"REPLAY"):
+                proof.verify_and_claim_once(self.signed(),self.public,self.expected,root)
+            root.chmod(0o755)
+            with self.assertRaisesRegex(proof.CleanupReceiptRejected,"UNSAFE"):
+                proof.verify_and_claim_once(self.signed(),self.public,self.expected,root)
     def test_duplicate_fields_missing_expected_or_unknown_claim_refused(self):
         signed=self.signed()
         with self.assertRaises(proof.CleanupReceiptRejected):
