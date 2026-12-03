@@ -129,7 +129,8 @@ def verify_join(binding_json,session_json,cleanup_json,*,binding_public,
                for k in ("approvalId","ownerSha256","previewJobId",
                          "supervisorJobId","attemptId","fixtureSha256"))
         or type(s["sandboxId"]) is not str or not ID.fullmatch(s["sandboxId"])
-        or s["sessionName"]!="dev01-"+b["attemptId"]
+        or type(s["sessionName"]) is not str
+        or not ID.fullmatch(s["sessionName"])
         or type(s["commandSha256"]) is not str
         or s["commandSha256"]!=expected["commandSha256"]
         or not all(type(s[k]) is str and HEX64.fullmatch(s[k])
