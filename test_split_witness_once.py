@@ -1,5 +1,6 @@
 """Private broker tests: cryptographic records, durable ledger, no secrets."""
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -13,6 +14,13 @@ class SplitWitnessBrokerTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory(prefix="haia-split-broker-")
         self.root=Path(self.temp.name);self.root.chmod(0o700)
         self.mockroot=patch.object(broker,"ROOT",self.root);self.mockroot.start()
+        # Production refuses GitHub Actions by design. Only this fixture
+        # substitutes the host gate while retaining protected-root checks.
+        def simulated_host_gate():
+            if self.root.stat().st_mode & 0o077:
+                raise broker.WitnessBlocked("PRIVATE_WITNESS_STORE_UNSAFE")
+        self.mockhost=patch.object(broker,"checked_root",side_effect=simulated_host_gate)
+        self.mockhost.start()
         self.auth=fixture.SplitEvidenceTests();self.auth.setUp()
         b,s,c=self.auth.payloads()
         for name,txt in {
@@ -28,7 +36,7 @@ class SplitWitnessBrokerTests(unittest.TestCase):
             p=self.root/name;p.write_text(txt);p.chmod(0o600)
         self.calls=[]
     def tearDown(self):
-        self.mockroot.stop();self.temp.cleanup()
+        self.mockhost.stop();self.mockroot.stop();self.temp.cleanup()
     def acquire(self,path,client,secret):
         self.calls.append("refresh")
         self.assertEqual(path,str(self.root/"viewer-token.json"))
@@ -77,6 +85,14 @@ class SplitWitnessBrokerTests(unittest.TestCase):
             splitrun.execute(acquire=self.acquire,identity=self.identity,
                              transport=reject)
         self.assertEqual(list(self.root.glob("supervisor-cleanup-used-*")),[])
+    def test_actual_host_gate_always_refuses_public_actions_runner(self):
+        self.mockhost.stop()
+        try:
+            with patch.dict(os.environ,{"GITHUB_ACTIONS":"true"}):
+                with self.assertRaises(broker.WitnessBlocked):
+                    broker.checked_root()
+        finally:
+            self.mockhost.start()
     def test_unprotected_root_never_rotates_tokens(self):
         self.root.chmod(0o755)
         with self.assertRaises(Exception):self.execute_broker()
