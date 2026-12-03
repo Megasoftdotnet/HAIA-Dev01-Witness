@@ -18,6 +18,7 @@ from pathlib import Path
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 import verify_supervisor_cleanup as cleanup
+import verify_railway_viewer as viewer
 
 PREVIEW_PROJECT="792b404f-2b20-4fce-86b4-033dc1a60bf3"
 PREVIEW_ENV="cbec7be6-4f9e-4f4d-89ea-9a19883be7b8"
@@ -161,3 +162,35 @@ def verify_join(binding_json,session_json,cleanup_json,*,binding_public,
         stagingSessionObserved=True,stagingCleanupVerified=True,
         previewDeploymentLogsRead=False,previewExecutionVerified=False,
         isolationChecks22Verified=False,releaseAllowed=False)
+
+
+def verify_join_with_preview_metadata(binding_json,session_json,cleanup_json,*,
+                                      token,operator_id,binding_public,
+                                      supervisor_public,expected,
+                                      ledger_root=None,viewer_transport=None,
+                                      identity_check=None):
+    """Read Railway's exact Preview *deployment metadata*, then join Staging proofs.
+
+    Works without deploymentLogs; existing OAuth project:viewer consent stays
+    limited to ONE Preview project. A forged job receipt or bare status string
+    cannot replace the separately approved signer roots and persistent ledger.
+    """
+    if type(expected) is not dict or "previewDeploymentId" not in expected:
+        raise SplitEvidenceDenied("TRUSTED_PREVIEW_DEPLOYMENT_REQUIRED")
+    try:
+        if identity_check is None:viewer.verify_oauth_identity(token)
+        else:identity_check(token)
+        status=viewer.verify_pinned_preview_deployment(
+            token,PREVIEW_PROJECT,PREVIEW_ENV,operator_id,
+            expected["previewDeploymentId"],transport=viewer_transport)
+        if status!="PREVIEW_DEPLOYMENT_METADATA_ONLY_NO_EXECUTION_ATTESTATION":
+            raise ValueError("INVALID_VIEWER_STATUS")
+    except (viewer.ProbeFailure,ValueError,TypeError):
+        raise SplitEvidenceDenied("PREVIEW_DEPLOYMENT_METADATA_UNAVAILABLE") from None
+    evidence=verify_join(binding_json,session_json,cleanup_json,
+        binding_public=binding_public,supervisor_public=supervisor_public,
+        expected=expected,ledger_root=ledger_root)
+    return {**evidence,"previewDeploymentMetadataVerified":True,
+            "previewDeploymentLogsRead":False,
+            "previewExecutionVerified":False,"isolationChecks22Verified":False,
+            "releaseAllowed":False}
