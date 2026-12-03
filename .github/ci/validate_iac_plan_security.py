@@ -50,7 +50,8 @@ def check(path):
     for action in actions:
         assert re.fullmatch(r"[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+@[a-f0-9]{40}",action),action
     assert actions.count("actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683")==2
-    assert actions.count("actions/setup-node@a26af69be951a213d495a4c3e4e4022e16d87065")==2
+    assert actions.count("actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020")==2
+    assert "actions/setup-node@a26af69be951a213d495a4c3e4e4022e16d87065" not in actions
     guard=text.split("  permission-gate:\n",1)[1].split("  plan-only:\n",1)[0]
     assert "secrets." not in guard and "config plan" not in guard
     lines=guard.splitlines()
