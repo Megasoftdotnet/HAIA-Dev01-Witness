@@ -36,6 +36,16 @@ jobs:
       - name: Install pinned crypto dependency
         run: python -m pip install --disable-pip-version-check 'cryptography==46.0.3'
       - name: Compile public witness
-        run: python -m py_compile witness.py test_witness.py verify_railway_viewer.py test_railway_viewer_probe.py oauth_refresh_store.py test_oauth_refresh_store.py private_witness_once.py test_private_witness_once.py provision_private_witness_keys.py test_provision_private_witness_keys.py public_synthetic_docker.py verify_public_receipt.py test_verify_public_receipt.py verify_supervisor_cleanup.py test_verify_supervisor_cleanup.py verify_split_scope_evidence.py test_verify_split_scope_evidence.py split_witness_once.py test_split_witness_once.py import_signed_staging_evidence.py test_import_signed_staging_evidence.py
+        run: python -m py_compile witness.py test_witness.py verify_railway_viewer.py test_railway_viewer_probe.py oauth_refresh_store.py test_oauth_refresh_store.py private_witness_once.py test_private_witness_once.py provision_private_witness_keys.py test_provision_private_witness_keys.py public_synthetic_docker.py verify_public_receipt.py test_verify_public_receipt.py verify_supervisor_cleanup.py test_verify_supervisor_cleanup.py verify_split_scope_evidence.py test_verify_split_scope_evidence.py split_witness_once.py test_split_witness_once.py import_signed_staging_evidence.py test_import_signed_staging_evidence.py witness_host_readiness.py
+      - name: Prove public CI is NOT an independent home Witness
+        run: |
+          python3 - <<'PY'
+          from witness_host_readiness import status
+          r=status()
+          assert r['HOST_GATE']=='DENIED'
+          assert r['SANDBOX_PAID_EXECUTION_READY'] is False
+          assert r['releaseAllowed'] is False
+          print('PUBLIC_RUNNER_REFUSES_INDEPENDENT_WITNESS_CLAIM')
+          PY
       - name: Run offline security regression
         run: python -m unittest -v test_witness test_railway_viewer_probe test_oauth_refresh_store test_private_witness_once test_provision_private_witness_keys test_verify_public_receipt test_verify_supervisor_cleanup test_verify_split_scope_evidence test_split_witness_once test_import_signed_staging_evidence
