@@ -37,3 +37,43 @@ python3 -m unittest -v test_oauth_refresh_store test_private_witness_once test_p
 ```
 
 CI is restricted to mock credentials and synthetic fixtures. The Witness PR is Draft; check CI status rather than claiming it passed when GitHub's $0 usage budget blocks runners.
+
+## Preview runtime versus Staging Sandbox deletion — 2026-12-03 security review
+
+**Do not deploy this private Witness as an end-to-end signer.** These are
+distinct proof domains, not interchangeable Railway environments:
+
+- **Preview Operator runtime**: Project `792b404f-2b20-4fce-86b4-033dc1a60bf3`,
+  environment `cbec7be6-4f9e-4f4d-89ea-9a19883be7b8`. Viewer OAuth
+  `project:viewer` selects exactly this project for its deployment log
+  query. `deploymentLogs: FORBIDDEN` is an unresolved hard stop.
+- **Sandbox create/cleanup**: Project `2ae0b71a-3c47-4658-a744-94744b8689bb`,
+  environment `d87c9cf0-6ae2-4176-909f-c7cf95c09c64`. The Operator and
+  Supervisor under private HAIA PR #19 use this distinct staging scope.
+  Staging deletion MUST be checked by the independent Supervisor, then
+  signed with its distinct Ed25519 identity and replay-checked on an
+  independent persistent Witness ledger.
+- **New public verifier**: `verify_supervisor_cleanup.py` validates a
+  genuine signed *cleanup-only* receipt for the exact staging environment,
+  owner/job/attempt/fixture/sandbox/deadline, and deliberately returns
+  `executionVerified=false`, `isolationChecks22Verified=false` and
+  `releaseAllowed=false`. Its `verify_and_claim_once` protects against
+  receipt reuse, but neither the keys nor any provider receipt has been
+  provisioned on a real trusted host.
+- **Fail-closed correction**: `witness.RailwayViewer.cleanup` now refuses
+  Preview OAuth inventory as proof that a Staging Sandbox was deleted.
+  Do not remove this guard or substitute an empty Preview inventory.
+  `witness.process` must be integrated with a separately trusted staging
+  cleanup-proof provider and an authenticated Preview→Staging job binding
+  before a real signed completion result is possible. Currently it is
+  expected to refuse and **cannot** attest a live execution.
+
+The signed Preview grant and the Supervisor lease also have independently
+defined job bindings; their job-ID formats currently differ (Preview relay
+`job_id` 24 hex vs Supervisor `jobId` 32 hex). Do not assume equality,
+truncate identifiers, or create an undocumented hash mapping. Review and
+sign an explicit common identity contract before activating either side.
+
+**Until actual runtime logs or independently authenticated execution evidence,
+correct cross-project binding, real VM checks, and provider deletion evidence
+are proven, do not sign a successful ZIP outcome or set `releaseAllowed=true`.**
