@@ -31,7 +31,7 @@ class SplitEvidenceTests(unittest.TestCase):
             previewJobId=self.bridge["previewJobId"],
             supervisorJobId=self.bridge["supervisorJobId"],
             attemptId=self.bridge["attemptId"],fixtureSha256=self.bridge["fixtureSha256"],
-            sandboxId="sandbox-ABC",sessionName="dev01-"+self.bridge["attemptId"],
+            sandboxId="sandbox-ABC",sessionName="railway-session-x3mT5",
             commandSha256="3"*64,stdoutSha256="4"*64,stderrSha256="5"*64,
             exitCode=0,observedAtMs=self.deadline-270000,
             providerReadVia="Sandbox.connect+sessions+reattach",
