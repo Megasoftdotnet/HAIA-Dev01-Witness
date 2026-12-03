@@ -334,5 +334,33 @@ class ViewerProbeTests(unittest.TestCase):
             self.assertEqual(len(observed),1)
 
 
+    def test_pinned_preview_metadata_only_avoids_forbidden_deploymentLogs(self):
+        requests=[]
+        def transport(payload):
+            query=payload["query"]
+            requests.append(query)
+            if "deploymentLogs" in query:
+                self.fail("metadata-only MUST NOT request forbidden deploymentLogs")
+            if "externalWorkspaces" in query:
+                return {"data":{"externalWorkspaces":[
+                    {"id":"workspace","projects":[{"id":self.project}]}]}}
+            if "deployments(" in query:
+                return {"data":{"deployments":{"edges":[
+                    {"node":{"id":self.deployment,"status":"SUCCESS"}}]}}}
+            self.fail("unexpected Railway query")
+        out=probe.verify_pinned_preview_deployment(
+            "test-nonsecret-viewer-token",self.project,self.environment,
+            self.operator,self.deployment,transport=transport)
+        self.assertEqual(out,
+            "PREVIEW_DEPLOYMENT_METADATA_ONLY_NO_EXECUTION_ATTESTATION")
+        self.assertEqual(len(requests),2)
+        with self.assertRaises(probe.ProbeFailure):
+            probe.verify_pinned_preview_deployment(
+                "test-nonsecret-viewer-token",self.project,self.environment,
+                self.operator,"00000000-0000-4000-8000-000000000000",
+                transport=transport)
+
+
+
 if __name__ == "__main__":
     unittest.main()
