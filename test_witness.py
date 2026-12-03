@@ -75,6 +75,21 @@ class PublicWitnessTests(unittest.TestCase):
                             absenceVerified=True, listStatus=None,
                             detailStatus="DESTROYED")
 
+    def test_preview_reader_cannot_attest_staging_sandbox_cleanup(self):
+        """Prevent Preview OAuth inventory from asserting Staging VM absence."""
+        class NoNetwork:
+            def __call__(self, *args, **kwargs):
+                raise AssertionError("no Preview Sandbox API query is allowed")
+        reader = witness.RailwayViewer(
+            "viewer-test-" + "x" * 30,
+            "792b404f-2b20-4fce-86b4-033dc1a60bf3",
+            "cbec7be6-4f9e-4f4d-89ea-9a19883be7b8",
+            "d031860b-3210-400b-bafa-4e985151d091",
+            request=NoNetwork())
+        with self.assertRaisesRegex(ValueError,
+                "STAGING_SUPERVISOR_SIGNED_CLEANUP_REQUIRED"):
+            reader.cleanup(self.sandbox)
+
     def test_public_fixture_hashes(self):
         old, fixed = witness.reviewed_fixture()
         self.assertEqual(witness.digest(old), witness.SOURCE)
