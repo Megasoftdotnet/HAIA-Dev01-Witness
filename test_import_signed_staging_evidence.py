@@ -10,6 +10,7 @@ import private_witness_once as broker
 import import_signed_staging_evidence as importer
 import test_verify_split_scope_evidence as real_signatures
 import verify_split_scope_evidence as verify
+import split_witness_once as witness
 
 
 class SignedEvidenceImporterTests(unittest.TestCase):
@@ -60,6 +61,20 @@ class SignedEvidenceImporterTests(unittest.TestCase):
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         with self.assertRaisesRegex(importer.ImportBlocked, "EVIDENCE_ALREADY_IMPORTED"):
             importer.import_once(self.inbox)
+
+    def test_real_signed_cleanup_verifies_once_without_viewer_or_logs(self):
+        importer.import_once(self.inbox)
+        # This path must not attempt OAuth refresh, deploymentLogs or launch a
+        # Sandbox; verify_join independently checks real Ed25519 signatures.
+        result = witness.execute_signed_cleanup_only()
+        self.assertTrue(result["signedStagingCleanupVerified"])
+        self.assertFalse(result["previewExecutionVerified"])
+        self.assertFalse(result["isolationChecks22Verified"])
+        self.assertFalse(result["releaseAllowed"])
+        receipts = list(self.root.glob("supervisor-cleanup-used-*"))
+        self.assertEqual(len(receipts), 1)
+        with self.assertRaises(witness.SplitWitnessBlocked):
+            witness.execute_signed_cleanup_only()
 
     def test_altered_signature_fails_before_any_write(self):
         source = self.inbox / importer.SOURCE[1][0]
