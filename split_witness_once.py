@@ -71,12 +71,56 @@ def execute(*,acquire=oauth_refresh_store.access_token,
         verifiedRuntimeIsolation=False,releaseAllowed=False)
 
 
+
+def execute_signed_cleanup_only():
+    """Independently verify Staging session and deletion with NO Railway OAuth.
+
+    This intentionally does NOT verify Preview deployment metadata, guest
+    execution origin, host-level 22 isolation checks or readiness for release.
+    It is useful if deploymentLogs is FORBIDDEN or Viewer credentials are not
+    provisioned. Signed receipts MUST first be imported by the protected
+    offline handoff; there is no network fetch from untrusted Operator.
+    """
+    broker.checked_root()
+    authority_pub=_protected("binding-public-hex")
+    supervisor_pub=_protected("supervisor-evidence-public-hex")
+    if (not HEX64.fullmatch(authority_pub)
+        or not HEX64.fullmatch(supervisor_pub)
+        or authority_pub==supervisor_pub):
+        raise SplitWitnessBlocked("SPLIT_WITNESS_TRUST_ROOT_INVALID")
+    bridge=_protected("approved-cross-scope-binding.json")
+    session=_protected("approved-staging-session.json")
+    cleanup=_protected("approved-staging-cleanup.json")
+    try:
+        expected_raw=_protected("approved-expected-evidence.json")
+        expected=json.loads(expected_raw,object_pairs_hook=split.unique)
+        if expected_raw.encode("utf-8")!=split.canonical(expected):
+            raise ValueError("OWNER_RECORD_NONCANONICAL")
+        proof=split.verify_join(bridge,session,cleanup,
+            binding_public=authority_pub,supervisor_public=supervisor_pub,
+            expected=expected,ledger_root=broker.ROOT)
+    except (ValueError,TypeError,UnicodeError,KeyError):
+        raise SplitWitnessBlocked("SPLIT_WITNESS_SIGNED_PROOF_INVALID") from None
+    if (proof.get("stagingCleanupVerified") is not True
+        or proof.get("stagingSessionObserved") is not True
+        or proof.get("releaseAllowed") is not False
+        or proof.get("isolationChecks22Verified") is not False):
+        raise SplitWitnessBlocked("SPLIT_WITNESS_SIGNED_PROOF_INVALID")
+    return dict(schema="haia.dev01.signed-staging-cleanup-only.v1",
+        signedStagingSessionVerified=True,
+        signedStagingCleanupVerified=True,
+        previewDeploymentMetadataVerified=False,
+        previewExecutionVerified=False,
+        isolationChecks22Verified=False,releaseAllowed=False)
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description="Private cleanup/session proof only")
-    parser.add_argument("--verify-split-only",action="store_true",required=True)
-    parser.parse_args(argv)
+    options=parser.add_mutually_exclusive_group(required=True)
+    options.add_argument("--verify-split-only",action="store_true")
+    options.add_argument("--verify-signed-only",action="store_true")
+    args=parser.parse_args(argv)
     try:
-        out=execute()
+        out=execute_signed_cleanup_only() if args.verify_signed_only else execute()
         print(json.dumps(out,sort_keys=True))
         return 0
     except Exception:
