@@ -69,7 +69,7 @@ jobs:
   independent-fixed-oracle:
     # Independent execution on another standard hosted runner. Public fixture only.
     needs: [public-fixed-zip]
-    if: github.event_name == 'pull_request' && github.repository == 'Megasoftdotnet/HAIA-Dev01-Witness' && github.event.repository.private == false && github.actor == 'Megasoftdotnet' && github.event.pull_request.head.repo.full_name == 'Megasoftdotnet/HAIA-Dev01-Witness' && needs.public-fixed-zip.result == 'success'
+    if: github.repository == 'Megasoftdotnet/HAIA-Dev01-Witness' && github.event.repository.private == false && github.actor == 'Megasoftdotnet' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Megasoftdotnet/HAIA-Dev01-Witness') || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && needs.public-fixed-zip.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     permissions:
@@ -92,8 +92,8 @@ jobs:
   separate-public-witness:
     # No OIDC signing credentials are available to the Docker producer job.
     # Only run against the trusted main branch after public synthetic checks.
-    needs: [public-fixed-zip]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Megasoftdotnet/HAIA-Dev01-Witness' && github.event.repository.private == false && github.actor == 'Megasoftdotnet' && needs.public-fixed-zip.result == 'success'
+    needs: [public-fixed-zip, independent-fixed-oracle]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Megasoftdotnet/HAIA-Dev01-Witness' && github.event.repository.private == false && github.actor == 'Megasoftdotnet' && needs.public-fixed-zip.result == 'success' && needs.independent-fixed-oracle.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 4
     permissions:
@@ -104,7 +104,7 @@ jobs:
       - name: Checkout trusted main witness implementation only
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: main
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Install pinned verifier prerequisite on separate trusted runner
         shell: bash
@@ -122,6 +122,6 @@ jobs:
       - name: Verify GitHub-signed provenance for this public manifest
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh attestation verify public-receipt.json --repo 'Megasoftdotnet/HAIA-Dev01-Witness'
+        run: gh attestation verify public-receipt.json --repo 'Megasoftdotnet/HAIA-Dev01-Witness' --signer-workflow 'Megasoftdotnet/HAIA-Dev01-Witness/.github/workflows/public-synthetic.yml' --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
 # Independent job signs ONLY a fixed public observation receipt. No release,
 # customer ZIP, Railway use, private code, signing seed, or privileged Worker.
