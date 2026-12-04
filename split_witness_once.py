@@ -34,8 +34,7 @@ def execute(*,acquire=oauth_refresh_store.access_token,
             identity=verify_railway_viewer.verify_oauth_identity,
             transport=None):
     broker.checked_root()
-    client_id=_protected("oauth-client-id")
-    client_secret=_protected("oauth-client-secret")
+    client_id,client_secret=broker.oauth_config()
     authority_pub=_protected("binding-public-hex")
     supervisor_pub=_protected("supervisor-evidence-public-hex")
     if (not HEX64.fullmatch(authority_pub)

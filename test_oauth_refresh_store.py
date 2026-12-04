@@ -32,6 +32,18 @@ class RefreshTests(unittest.TestCase):
   self.assertEqual(data["expires_at"],3800)
   self.assertEqual(stat.S_IMODE(self.path.stat().st_mode),0o600)
   self.assertEqual(self.call(exchange=lambda *_:self.fail("unneeded second refresh")),new)
+ def test_explicit_native_refresh_and_ambiguous_exchange_guard(self):
+  def native(client,secret,token):
+   self.assertIsNone(secret)
+   return self.exchange(client,secret,token)
+  self.assertTrue(mod.access_token(str(self.path),"clientid12345",None,now=200,exchange=native).startswith("new-access-"))
+  self.assertFalse((self.root/"viewer-token.refresh-pending").exists())
+  def denied(*_):
+   raise mod.OAuthBlocked("OAUTH_REFRESH_DENIED")
+  with self.assertRaisesRegex(mod.OAuthBlocked,"OAUTH_REFRESH_DENIED"):
+   mod.access_token(str(self.path),"clientid12345",None,now=4000,exchange=denied)
+  with self.assertRaisesRegex(mod.OAuthBlocked,"NATIVE_REFRESH_RECONCILIATION_REQUIRED"):
+   mod.access_token(str(self.path),"clientid12345",None,now=4000,exchange=lambda *_:self.fail("ambiguous retry"))
  def test_reject_scope_downgrade_and_does_not_overwrite(self):
   self.assertRaisesRegex(mod.OAuthBlocked,"OAUTH_SCOPE_CHANGED",lambda:self.call(exchange=lambda *_:dict(
    access_token="new-access-"+"c"*30,refresh_token="rotated-"+"d"*30,token_type="Bearer",

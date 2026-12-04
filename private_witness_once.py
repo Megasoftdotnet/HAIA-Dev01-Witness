@@ -35,7 +35,7 @@ class WitnessBlocked(ValueError):
 def protected_bytes(path, *, maximum=8192):
     """O_NOFOLLOW+fstat: reject symlink replacement between check and open."""
     if not isinstance(path, Path) or path.parent != ROOT or path.name not in {
-        "oauth-client-id", "oauth-client-secret", "signer-seed-hex",
+        "oauth-client-id", "oauth-client-secret", "oauth-client-kind", "signer-seed-hex",
         "signer-public-hex", "grant-public-hex", "approved-grant.json",
         "approved-deployment-id",
         "binding-public-hex", "supervisor-evidence-public-hex",
@@ -90,6 +90,24 @@ def _utf8_file(name):
         raise WitnessBlocked("WITNESS_CONFIG_INVALID") from None
 
 
+def oauth_config():
+    client_id = _utf8_file("oauth-client-id")
+    try:
+        (ROOT / "oauth-client-kind").lstat()
+    except FileNotFoundError:
+        # Existing confidential-client stores retain their original contract.
+        return client_id, _utf8_file("oauth-client-secret")
+    except OSError:
+        raise WitnessBlocked("OAUTH_CLIENT_KIND_INVALID") from None
+    if _utf8_file("oauth-client-kind") != "native":
+        raise WitnessBlocked("OAUTH_CLIENT_KIND_INVALID")
+    try:
+        (ROOT / "oauth-client-secret").lstat()
+    except FileNotFoundError:
+        return client_id, None
+    raise WitnessBlocked("AMBIGUOUS_OAUTH_CLIENT_CONFIG")
+
+
 def reject_reused_grant(grant_id):
     """Read-only guard before OAuth; atomic O_EXCL claim remains authoritative."""
     if type(grant_id) is not str or not re.fullmatch(r"[a-f0-9]{32}", grant_id):
@@ -131,7 +149,7 @@ def execute(*, acquire=oauth_refresh_store.access_token,
             scope=verify_railway_viewer.run, identity=verify_railway_viewer.verify_oauth_identity,
             processor=witness.process, grant_verifier=witness.verify_grant):
     checked_root()
-    client_id, client_secret = _utf8_file("oauth-client-id"), _utf8_file("oauth-client-secret")
+    client_id, client_secret = oauth_config()
     signer_seed, signer_public = _utf8_file("signer-seed-hex"), _utf8_file("signer-public-hex")
     grant_public, deployment = _utf8_file("grant-public-hex"), _utf8_file("approved-deployment-id")
     if (any(not HEX64.fullmatch(s) for s in (signer_seed, signer_public, grant_public))

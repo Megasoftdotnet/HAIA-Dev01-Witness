@@ -85,6 +85,17 @@ class PrivateWitnessBrokerTests(unittest.TestCase):
         self.assertEqual(self.calls,["refresh","identity","scope","verified_process"])
         self.assertTrue(result["signed_result_delivered"])
         self.assertFalse(result["release_allowed"])
+    def test_native_config_is_explicit_and_disallows_secret(self):
+        marker=self.root/"oauth-client-kind"
+        marker.write_text("native");marker.chmod(0o600)
+        with self.assertRaisesRegex(broker.WitnessBlocked,"AMBIGUOUS_OAUTH_CLIENT_CONFIG"):
+            broker.oauth_config()
+        (self.root/"oauth-client-secret").unlink()
+        self.assertEqual(broker.oauth_config(),(self.files["oauth-client-id"],None))
+        marker.write_text("unknown")
+        with self.assertRaisesRegex(broker.WitnessBlocked,"OAUTH_CLIENT_KIND_INVALID"):
+            broker.oauth_config()
+
     def test_tampered_signed_grant_does_not_consume_or_touch_oauth(self):
         p=self.root/"approved-grant.json"
         row=json.loads(p.read_text())

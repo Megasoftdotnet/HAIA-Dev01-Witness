@@ -114,3 +114,6 @@ are proven, do not sign a successful ZIP outcome or set `releaseAllowed=true`.**
   ZIP files in this public repo or chat. Only independent public keys go into
   an approved protected trust store. This verifier is verification-only, not
   permission to run a Sandbox or merge/deploy.
+
+## 2026-12-04 native Viewer bootstrap compatibility (review only)
+The original native PKCE v4 helper requested no offline_access and discarded the refresh token. The local v5 helper runs on the Witness over a localhost SSH callback tunnel, requests exactly openid/offline_access/project:viewer, checks the selected Preview-only project and stores a native client-kind marker, client ID and token JSON in the mounted encrypted vault. No client secret is invented for native clients. The broker now explicitly supports that configuration while retaining existing confidential-client handling. Native refresh uses client_id and the refresh grant without Basic client authentication; Railway's live acceptance of this native refresh method remains unverified. A durable pending marker prevents automatic retry after uncertain native rotation. No tokens, real job, signing, deployment, or release permission are included. Existing read-only evidence and independent-host gates remain unchanged.

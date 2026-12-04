@@ -73,12 +73,19 @@ def _exchange(client_id,client_secret,refresh):
     # Standard Railway confidential-client refresh grant (HTTP Basic auth).
     tls=ssl.create_default_context();tls.minimum_version=ssl.TLSVersion.TLSv1_2
     conn=http.client.HTTPSConnection(HOST,443,timeout=12,context=tls)
-    auth=base64.b64encode((client_id+":"+client_secret).encode()).decode()
-    body=urlencode({"grant_type":"refresh_token","refresh_token":refresh})
+    headers={"Content-Type":"application/x-www-form-urlencoded",
+             "Accept":"application/json","Cache-Control":"no-store"}
+    fields={"grant_type":"refresh_token","refresh_token":refresh}
+    if client_secret is None:
+        # Explicit native/public client; never invent a client secret.
+        # Railway native refresh compatibility must be verified on the live host.
+        fields["client_id"]=client_id
+    else:
+        auth=base64.b64encode((client_id+":"+client_secret).encode()).decode()
+        headers["Authorization"]="Basic "+auth
+    body=urlencode(fields)
     try:
-        conn.request("POST",OAUTH_PATH,body=body,headers={"Authorization":"Basic "+auth,
-                     "Content-Type":"application/x-www-form-urlencoded",
-                     "Accept":"application/json","Cache-Control":"no-store"})
+        conn.request("POST",OAUTH_PATH,body=body,headers=headers)
         response=conn.getresponse()
         raw=response.read(MAX+1)
         if response.status!=200 or len(raw)>MAX:raise OAuthBlocked("OAUTH_REFRESH_DENIED")
@@ -91,8 +98,9 @@ def _exchange(client_id,client_secret,refresh):
 def access_token(store,client_id,client_secret,*,now=None,exchange=_exchange):
     """Single-flight rotation under a persistent lock. Return only after fsync."""
     now=int(time.time()) if now is None else int(now)
-    if not (type(client_id) is type(client_secret) is str and 8<=len(client_id)<=256
-            and 8<=len(client_secret)<=1024):
+    if not (type(client_id) is str and 8<=len(client_id)<=256
+            and (client_secret is None or
+                 (type(client_secret) is str and 8<=len(client_secret)<=1024))):
         raise OAuthBlocked("OAUTH_CLIENT_CONFIG_REQUIRED")
     path=Path(store)
     if (not path.is_absolute() or ".." in path.parts or path.name!="viewer-token.json"):
@@ -111,7 +119,23 @@ def access_token(store,client_id,client_secret,*,now=None,exchange=_exchange):
                 raise OAuthBlocked("UNSAFE_TOKEN_LOCK")
             fcntl.flock(lockfd,fcntl.LOCK_EX)
             data=_load(path)
+            pending=path.parent/"viewer-token.refresh-pending"
+            if client_secret is None:
+                try:
+                    pending.lstat()
+                except FileNotFoundError:
+                    pass
+                else:
+                    raise OAuthBlocked("NATIVE_REFRESH_RECONCILIATION_REQUIRED")
             if data["expires_at"]-now>120:return data["access_token"]
+            if client_secret is None:
+                # No automatic reuse after an ambiguous native refresh.
+                marker=os.open(pending,os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW,0o600)
+                try: os.fsync(marker)
+                finally: os.close(marker)
+                dfd=os.open(path.parent,os.O_RDONLY|os.O_DIRECTORY)
+                try: os.fsync(dfd)
+                finally: os.close(dfd)
             reply=exchange(client_id,client_secret,data["refresh_token"])
             if (type(reply) is not dict or type(reply.get("access_token")) is not str
                 or len(reply["access_token"])<24 or type(reply.get("refresh_token")) is not str
@@ -120,7 +144,8 @@ def access_token(store,client_id,client_secret,*,now=None,exchange=_exchange):
                 or not 120<=reply["expires_in"]<=7200 or type(reply.get("scope")) is not str):
                 raise OAuthBlocked("OAUTH_REFRESH_REPLY_INVALID")
             scopes=frozenset(reply["scope"].split())
-            if not REQUIRED.issubset(scopes) or FORBIDDEN.intersection(scopes):
+            if not REQUIRED.issubset(scopes) or FORBIDDEN.intersection(scopes) or (
+                    client_secret is None and scopes != REQUIRED):
                 raise OAuthBlocked("OAUTH_SCOPE_CHANGED")
             rotated={"access_token":reply["access_token"],
                      "refresh_token":reply["refresh_token"],
@@ -128,6 +153,11 @@ def access_token(store,client_id,client_secret,*,now=None,exchange=_exchange):
             _write_atomic(path,rotated)
             confirmed=_load(path)
             if confirmed!=rotated:raise OAuthBlocked("OAUTH_ROTATION_READBACK_FAILED")
+            if client_secret is None:
+                pending.unlink()
+                dfd=os.open(path.parent,os.O_RDONLY|os.O_DIRECTORY)
+                try: os.fsync(dfd)
+                finally: os.close(dfd)
             return rotated["access_token"]
         finally:
             fcntl.flock(lockfd,fcntl.LOCK_UN);os.close(lockfd)
