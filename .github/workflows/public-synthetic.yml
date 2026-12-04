@@ -66,6 +66,29 @@ jobs:
 # Deliberately no upload-artifact, caches, permissions:write, secrets, keys,
 # environment, Railway operations, public domain, or delivery/release action.
 
+  independent-fixed-oracle:
+    # Independent execution on another standard hosted runner. Public fixture only.
+    needs: [public-fixed-zip]
+    if: github.event_name == 'pull_request' && github.repository == 'Megasoftdotnet/HAIA-Dev01-Witness' && github.event.repository.private == false && github.actor == 'Megasoftdotnet' && github.event.pull_request.head.repo.full_name == 'Megasoftdotnet/HAIA-Dev01-Witness' && needs.public-fixed-zip.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout immutable reviewed public oracle (not PR code)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 08fb391ac66eecc7dd95620cf65ccbea2783639e
+          persist-credentials: false
+      - name: Reconstruct both fixed archives and rerun RED GREEN recheck
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          python3 -m pip install --disable-pip-version-check --no-cache-dir 'cryptography==46.0.3'
+          python3 -c 'from witness import independent_oracle; assert independent_oracle() is True; print("INDEPENDENT_PUBLIC_FIXTURE_ORACLE_PASS")'
+          echo 'LOCAL_HOST_ATTESTATION=false'
+          echo 'RELEASE_ALLOWED=false'
+
   separate-public-witness:
     # No OIDC signing credentials are available to the Docker producer job.
     # Only run against the trusted main branch after public synthetic checks.
