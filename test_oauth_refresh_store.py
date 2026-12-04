@@ -44,6 +44,13 @@ class RefreshTests(unittest.TestCase):
    mod.access_token(str(self.path),"clientid12345",None,now=4000,exchange=denied)
   with self.assertRaisesRegex(mod.OAuthBlocked,"NATIVE_REFRESH_RECONCILIATION_REQUIRED"):
    mod.access_token(str(self.path),"clientid12345",None,now=4000,exchange=lambda *_:self.fail("ambiguous retry"))
+ def test_force_refresh_preserves_real_clock_and_rotates_fresh_token(self):
+  data=mod._load(self.path);data["expires_at"]=1000;mod._write_atomic(self.path,data)
+  result=mod.access_token(str(self.path),"clientid12345",None,now=0,exchange=self.exchange,force_refresh=True)
+  self.assertTrue(result.startswith("new-access-"))
+  self.assertEqual(mod._load(self.path)["expires_at"],3600)
+  with self.assertRaisesRegex(mod.OAuthBlocked,"INVALID_REFRESH_MODE"):
+   mod.access_token(str(self.path),"clientid12345",None,force_refresh="yes")
  def test_reject_scope_downgrade_and_does_not_overwrite(self):
   self.assertRaisesRegex(mod.OAuthBlocked,"OAUTH_SCOPE_CHANGED",lambda:self.call(exchange=lambda *_:dict(
    access_token="new-access-"+"c"*30,refresh_token="rotated-"+"d"*30,token_type="Bearer",

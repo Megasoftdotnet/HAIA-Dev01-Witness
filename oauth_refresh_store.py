@@ -95,8 +95,10 @@ def _exchange(client_id,client_secret,refresh):
         raise OAuthBlocked("OAUTH_REFRESH_UNAVAILABLE") from None
     finally:conn.close()
 
-def access_token(store,client_id,client_secret,*,now=None,exchange=_exchange):
+def access_token(store,client_id,client_secret,*,now=None,exchange=_exchange,force_refresh=False):
     """Single-flight rotation under a persistent lock. Return only after fsync."""
+    if type(force_refresh) is not bool:
+        raise OAuthBlocked("INVALID_REFRESH_MODE")
     now=int(time.time()) if now is None else int(now)
     if not (type(client_id) is str and 8<=len(client_id)<=256
             and (client_secret is None or
@@ -127,7 +129,7 @@ def access_token(store,client_id,client_secret,*,now=None,exchange=_exchange):
                     pass
                 else:
                     raise OAuthBlocked("NATIVE_REFRESH_RECONCILIATION_REQUIRED")
-            if data["expires_at"]-now>120:return data["access_token"]
+            if not force_refresh and data["expires_at"]-now>120:return data["access_token"]
             if client_secret is None:
                 # No automatic reuse after an ambiguous native refresh.
                 marker=os.open(pending,os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW,0o600)
