@@ -66,11 +66,34 @@ jobs:
 # Deliberately no upload-artifact, caches, permissions:write, secrets, keys,
 # environment, Railway operations, public domain, or delivery/release action.
 
+  independent-fixed-oracle:
+    # Independent execution on another standard hosted runner. Public fixture only.
+    needs: [public-fixed-zip]
+    if: github.repository == 'Megasoftdotnet/HAIA-Dev01-Witness' && github.event.repository.private == false && github.actor == 'Megasoftdotnet' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Megasoftdotnet/HAIA-Dev01-Witness') || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && needs.public-fixed-zip.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout immutable reviewed public oracle (not PR code)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 08fb391ac66eecc7dd95620cf65ccbea2783639e
+          persist-credentials: false
+      - name: Reconstruct both fixed archives and rerun RED GREEN recheck
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          python3 -m pip install --disable-pip-version-check --no-cache-dir 'cryptography==46.0.3'
+          python3 -c 'from witness import independent_oracle; assert independent_oracle() is True; print("INDEPENDENT_PUBLIC_FIXTURE_ORACLE_PASS")'
+          echo 'LOCAL_HOST_ATTESTATION=false'
+          echo 'RELEASE_ALLOWED=false'
+
   separate-public-witness:
     # No OIDC signing credentials are available to the Docker producer job.
     # Only run against the trusted main branch after public synthetic checks.
-    needs: [public-fixed-zip]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Megasoftdotnet/HAIA-Dev01-Witness' && github.event.repository.private == false && github.actor == 'Megasoftdotnet' && needs.public-fixed-zip.result == 'success'
+    needs: [public-fixed-zip, independent-fixed-oracle]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Megasoftdotnet/HAIA-Dev01-Witness' && github.event.repository.private == false && github.actor == 'Megasoftdotnet' && needs.public-fixed-zip.result == 'success' && needs.independent-fixed-oracle.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 4
     permissions:
@@ -81,7 +104,7 @@ jobs:
       - name: Checkout trusted main witness implementation only
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: main
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Install pinned verifier prerequisite on separate trusted runner
         shell: bash
@@ -93,12 +116,31 @@ jobs:
           python3 -m unittest -v test_verify_public_receipt
           python3 verify_public_receipt.py
       - name: Sign trusted-job provenance using GitHub Sigstore
+        id: signproof
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: public-receipt.json
       - name: Verify GitHub-signed provenance for this public manifest
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh attestation verify public-receipt.json --repo 'Megasoftdotnet/HAIA-Dev01-Witness'
+        run: gh attestation verify public-receipt.json --repo 'Megasoftdotnet/HAIA-Dev01-Witness' --signer-workflow 'Megasoftdotnet/HAIA-Dev01-Witness/.github/workflows/public-synthetic.yml' --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
+      - name: Prepare fixed PUBLIC proof and exact candidate bytes
+        env:
+          BUNDLE_PATH: ${{ steps.signproof.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 public-proof
+          cp public-receipt.json public-proof/receipt.json
+          test -n "$BUNDLE_PATH"
+          cp "$BUNDLE_PATH" public-proof/receipt.sigstore.json
+          python3 -c 'from witness import reviewed_fixture; from pathlib import Path; Path("public-proof/candidate.zip").write_bytes(reviewed_fixture()[1])'
+          echo 'bf5d1329c85697437a3ba36ba85c42cd9c859fbcd2f14b4fbbdbd76014199c69  public-proof/candidate.zip' | sha256sum --check --status
+      - name: Upload only fixed public proof (no private project bytes)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dev01-public-fixed-proof
+          path: public-proof/
+          if-no-files-found: error
+          retention-days: 1
 # Independent job signs ONLY a fixed public observation receipt. No release,
 # customer ZIP, Railway use, private code, signing seed, or privileged Worker.
